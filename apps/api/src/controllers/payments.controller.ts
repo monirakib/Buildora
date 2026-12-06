@@ -437,9 +437,12 @@ export async function callbackSuccess(req: Request, res: Response) {
       "The gateway couldn't confirm that payment"
     );
   }
-  if (result.tranId && result.tranId !== session.tranId) {
+  if (result.tranId !== session.tranId) {
     console.error(`[payments] tran_id mismatch: ${result.tranId} vs ${session.tranId}`);
     return backToApp(res, session.returnPath, "error", "That payment doesn't match this order");
+  }
+  if (result.currency && result.currency !== "BDT") {
+    return backToApp(res, session.returnPath, "error", "That payment was in the wrong currency");
   }
   // Never settle for less than was owed.
   if (result.amountBdt !== undefined && result.amountBdt + 0.01 < session.amountBdt) {
@@ -501,6 +504,16 @@ export async function handleIpn(req: Request, res: Response) {
     session.failReason = result.reason ?? result.status ?? "Not validated";
     await session.save();
     return res.send("not valid");
+  }
+  // The validated payment must belong to THIS session. Without this, a valid
+  // val_id from one payment could be sent with another session's tran_id.
+  // We don't mark the session failed here: the real payment may still arrive.
+  if (result.tranId !== session.tranId) {
+    console.error(`[payments] IPN tran_id mismatch: ${result.tranId} vs ${session.tranId}`);
+    return res.status(400).send("transaction mismatch");
+  }
+  if (result.currency && result.currency !== "BDT") {
+    return res.status(400).send("currency mismatch");
   }
   if (result.amountBdt !== undefined && result.amountBdt + 0.01 < session.amountBdt) {
     session.status = PaymentSessionStatus.FAILED;
