@@ -37,3 +37,7 @@ live-coding-features.md
 # AI tooling config/instructions — not part of the shipped project
 .claude/
 CLAUDE.md
+
+# Playwright output
+test-results/
+playwright-report/
