@@ -16,7 +16,7 @@ import {
 } from "@buildora/shared";
 import { User } from "../models/User";
 import { nidLookupKey, openProfile, sealProfile } from "../services/profileCrypto";
-import { inspectNidImage } from "../services/nidImage";
+import { inspectNidImage, isOwnUpload } from "../services/nidImage";
 import { readNidCard, readNidCardBack } from "../services/nidOcr";
 
 /**
@@ -90,7 +90,9 @@ export async function runNidCheck(userId: string, claimed: NidClaim): Promise<Ni
   let ocr: NidOcrResult | undefined;
   let back: NidBackResult | undefined;
 
-  if (format.ok && claimed.nidFrontUrl) {
+  // OCR downloads the URL server-side, so only our own Cloudinary uploads are
+  // allowed. Anything else (e.g. http://localhost/...) would be an SSRF.
+  if (format.ok && claimed.nidFrontUrl && isOwnUpload(claimed.nidFrontUrl, userId)) {
     try {
       ocr = await readNidCard(claimed.nidFrontUrl, { ...claimed, nid });
     } catch (err) {
@@ -102,7 +104,7 @@ export async function runNidCheck(userId: string, claimed: NidClaim): Promise<Ni
     }
   }
 
-  if (format.ok && claimed.nidBackUrl) {
+  if (format.ok && claimed.nidBackUrl && isOwnUpload(claimed.nidBackUrl, userId)) {
     try {
       back = await readNidCardBack(claimed.nidBackUrl, {
         permanentDistrict: claimed.permanentDistrict,
