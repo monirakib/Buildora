@@ -3831,7 +3831,7 @@ function renderProps(force){
   }
   else {
     const f = floor(), st = stats();
-    h += phead(f.name, U.fmtArea(st.area) + ' · ' + st.count + ' rooms',
+    h += phead(esc(f.name), U.fmtArea(st.area) + ' · ' + st.count + ' rooms',
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>');
     h += `<div class="sec"><div class="sec-t">Level</div>`;
     h += fText('Name', () => f.name, v => { f.name = v; $('#floorChip').textContent = v; });
@@ -3904,7 +3904,7 @@ function roomJump(el){
   if (!r) return '';
   return `<button class="btn sm" id="pickRoom" style="width:100%;justify-content:center;margin-bottom:12px">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 10h9v10"/></svg>
-    Edit floor of ${r.name}</button>`;
+    Edit floor of ${esc(r.name)}</button>`;
 }
 /**
  * Say so when a stair is asking for an opening it cannot have.
@@ -4230,7 +4230,7 @@ function renderLayers(){
     P.active = savedActive;
     h += `<div class="layer${i === P.active ? ' on' : ''}" data-floor="${i}">
       <span class="dot"></span>
-      <span class="ln"><span class="lnm">${f.name}</span>
+      <span class="ln"><span class="lnm">${esc(f.name)}</span>
         <span class="lsub">${U.fmtArea(a)} · elev ${U.fmt(f.elevation)}</span></span>
       <span class="eye${f.visible ? '' : ' off'}" data-eye="${i}" title="Show / hide">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -4327,7 +4327,7 @@ function updateStats(){
   const oe = openEnds().length;
   $('#stats2d').innerHTML =
     `<span>Rooms <b>${st.count}</b></span><span>Area <b>${U.fmtArea(st.area)}</b></span>` +
-    `<span>Walls <b>${walls().length}</b></span><span>Level <b>${floor().name}</b></span>` +
+    `<span>Walls <b>${walls().length}</b></span><span>Level <b>${esc(floor().name)}</b></span>` +
     (oe ? `<span style="color:var(--amber)" title="Wall ends that touch nothing — rooms can't form until they meet">⚠ Open ends <b style="color:var(--amber)">${oe}</b></span>` : '');
 }
 function refreshAll(){
@@ -4529,7 +4529,7 @@ function exportPDF(){
 
   const w = open('', '_blank');
   if (!w){ toast('Allow pop-ups to print the sheet'); return; }
-  w.document.write(`<!DOCTYPE html><html><head><title>${P.name} — ${floor().name}</title>
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(P.name)} — ${esc(floor().name)}</title>
   <style>
     @page{size:A3 landscape;margin:12mm}
     *{box-sizing:border-box;margin:0;padding:0}
@@ -4565,7 +4565,7 @@ function exportPDF(){
         <div class="sched"><div class="cols">
           <div>
             <div class="sh">Room schedule</div>
-            ${rs.map(r => `<div class="row"><span>${r.name}</span><b>${U.fmtArea(r.area)}</b></div>`).join('')}
+            ${rs.map(r => `<div class="row"><span>${esc(r.name)}</span><b>${U.fmtArea(r.area)}</b></div>`).join('')}
             <div class="row tot"><span>Total</span><b>${U.fmtArea(st.area)}</b></div>
           </div>
           <div>
@@ -4579,8 +4579,8 @@ function exportPDF(){
       </div>
     </div>
     <div class="tb">
-      <div class="cell big"><div class="k">Project</div><div class="v">${P.name}</div></div>
-      <div class="cell"><div class="k">Level</div><div class="v">${floor().name}</div></div>
+      <div class="cell big"><div class="k">Project</div><div class="v">${esc(P.name)}</div></div>
+      <div class="cell"><div class="k">Level</div><div class="v">${esc(floor().name)}</div></div>
       <div class="cell"><div class="k">Rooms</div><div class="v">${st.count}</div></div>
       <div class="cell"><div class="k">Floor area</div><div class="v">${U.fmtArea(st.area)}</div></div>
       <div class="cell"><div class="k">Ceiling</div><div class="v">${U.fmt(floor().height)}</div></div>
