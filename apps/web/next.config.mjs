@@ -1,3 +1,40 @@
+// Where the browser may talk to. The API origin comes from the same env var the
+// app itself uses, so the policy follows whatever the app is deployed against.
+const apiOrigin = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+const wsOrigin = apiOrigin.replace(/^http/, "ws"); // Socket.IO may use websockets
+
+/**
+ * Content-Security-Policy: a second line of defence behind output escaping.
+ * If an XSS bug ever slips through, the browser still refuses to load scripts
+ * or send data to origins not listed here.
+ *
+ * Shipped as REPORT-ONLY first: violations show in the browser console but
+ * nothing is blocked, so we can click through the whole app (studio, payments,
+ * maps, calls) and fix the list before switching the header name to
+ * "Content-Security-Policy" to enforce it.
+ *
+ *  - script-src 'unsafe-inline': Next.js injects inline bootstrap scripts.
+ *    Removing it needs per-request nonces, which is a bigger change.
+ *  - 'unsafe-eval' only in development: React's dev tooling needs it.
+ *  - Cloudinary: uploaded images and the 3D (GLB) kit models.
+ *  - OpenStreetMap: Leaflet map tiles.
+ *  - blob:/data: : canvas screenshots, object URLs, WebRTC video.
+ */
+const isDev = process.env.NODE_ENV !== "production";
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://res.cloudinary.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org",
+  "media-src 'self' blob: https://res.cloudinary.com",
+  "font-src 'self' data:",
+  `connect-src 'self' ${apiOrigin} ${wsOrigin} https://res.cloudinary.com blob: data:`,
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ["@buildora/shared", "socket.io-client"],
@@ -16,6 +53,7 @@ const nextConfig = {
           // would target.
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Content-Security-Policy-Report-Only", value: csp },
           // Send the origin to other sites but never the path. A share link
           // like /p/<token> is only secret because it is unguessable, and a
           // full Referer would hand it to whatever the page links out to.
