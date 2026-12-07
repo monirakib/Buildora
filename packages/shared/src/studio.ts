@@ -16,6 +16,13 @@
  * @see apps/web/src/lib/studioToFloorPlan.ts for the mirror
  */
 
+/** What AI furnishing chose: one list of catalogue ids per room asked about. */
+export interface FurnitureChoices {
+  /** "standard" means no AI model answered, so the usual sets were used. */
+  source: "ai" | "standard";
+  rooms: string[][];
+}
+
 /** A point on the plan: `[x, z]` in feet. Never `{x, y}` — the studio is 3D. */
 export type StudioPoint = [number, number];
 

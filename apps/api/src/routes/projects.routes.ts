@@ -54,6 +54,7 @@ import {
 } from "../controllers/attendance.controller";
 import { listProjectDisputes } from "../controllers/disputes.controller";
 import { estimateProject, latestEstimate } from "../controllers/estimator.controller";
+import { chooseFurniture } from "../controllers/furnish.controller";
 import { draftProposal } from "../controllers/aiCoach.controller";
 import {
   disableProjectShare,
@@ -138,6 +139,7 @@ projectsRouter.get("/:id/floor-plans", listFloorPlans);
 // Before the /:level routes, or "advice" would be parsed as a floor number.
 // Rate limited because it spends the same free-tier quota as everything else AI.
 projectsRouter.post("/:id/floor-plans/advice", aiInlineLimit, aiDailyBudget, floorPlanAdvice);
+projectsRouter.post("/:id/floor-plans/furnish", aiInlineLimit, aiDailyBudget, chooseFurniture);
 projectsRouter.put("/:id/floor-plans/:level", requireVerified, saveFloorPlan);
 projectsRouter.delete("/:id/floor-plans/:level", requireVerified, deleteFloorPlan);
 
