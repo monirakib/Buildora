@@ -13,6 +13,7 @@ import type {
   PriceSheetItem,
   Product,
   ProductCategory,
+  RuleDocumentSummary,
   UserRole,
 } from "@buildora/shared";
 import { API_BASE_URL, request } from "./api";
@@ -26,6 +27,31 @@ export async function getMonitoring(token: string): Promise<MonitoringReport> {
     headers: auth(token),
   });
   return res.data;
+}
+
+/** GET /api/admin/rulebook — the rule documents the assistant answers from. */
+export async function listRuleDocuments(token: string): Promise<RuleDocumentSummary[]> {
+  const res = await request<{ data: { documents: RuleDocumentSummary[] } }>("/api/admin/rulebook", {
+    headers: auth(token),
+  });
+  return res.data.documents;
+}
+
+/** POST /api/admin/rulebook — a file upload, so it uses fetch with the form as it is. */
+export async function uploadRuleDocument(token: string, form: FormData): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/rulebook`, {
+    method: "POST",
+    headers: auth(token),
+    body: form,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(body?.error?.message ?? `Upload failed: ${res.status}`);
+  }
+}
+
+export async function deleteRuleDocument(token: string, id: string): Promise<void> {
+  await request(`/api/admin/rulebook/${id}`, { method: "DELETE", headers: auth(token) });
 }
 
 /** GET /api/admin/overview — all dashboard numbers in one call. */
