@@ -33,6 +33,8 @@ export default function TenderDetailPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
   const isVerified = useIsVerified();
 
   const [tender, setTender] = useState<Tender | null>(null);
@@ -49,6 +51,7 @@ export default function TenderDetailPage() {
   const [meta, setMeta] = useState({ timelineWeeks: "", validityDays: "30", coverLetter: "" });
 
   useEffect(() => {
+    if (!bootstrapped) return;
     if (!token || !user) {
       router.push("/auth");
       return;
@@ -63,7 +66,7 @@ export default function TenderDetailPage() {
         setLoading(false);
       }
     })();
-  }, [token, user, params.id, router]);
+  }, [bootstrapped, token, user, params.id, router]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();

@@ -40,6 +40,8 @@ export default function TendersPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [tenders, setTenders] = useState<BoardTender[]>([]);
   const [myBids, setMyBids] = useState<MyBid[]>([]);
@@ -47,6 +49,7 @@ export default function TendersPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!bootstrapped) return;
     if (!token || !user) {
       router.push("/auth");
       return;
@@ -66,7 +69,7 @@ export default function TendersPage() {
         setLoading(false);
       }
     })();
-  }, [token, user, router]);
+  }, [bootstrapped, token, user, router]);
 
   return (
     <div className="min-h-screen">

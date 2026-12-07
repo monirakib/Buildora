@@ -51,16 +51,18 @@ export default function AdminPermitsPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [tab, setTab] = useState<Tab>("dap");
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!user || !token) router.replace("/auth");
     else if (user.role !== UserRole.ADMIN) router.replace("/dashboard");
-  }, [mounted, user, token, router]);
+  }, [bootstrapped, mounted, user, token, router]);
 
   if (!mounted || !user || !token || user.role !== UserRole.ADMIN) {
     return (

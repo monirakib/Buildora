@@ -438,6 +438,10 @@ function saveVersion(label){
 }
 
 // ── UI utilities ──────────────────────────────────────────────────
+// Saved names and labels are typed by users, so anything put into an HTML string
+// goes through this first. Without it a name like <img onerror=…> would run.
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
 let toastT = null;
 function toast(msg){
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
@@ -3621,7 +3625,7 @@ function fText(label, get, apply){
   const id = 'fd' + fieldReg.length;
   fieldReg.push({ id, get, apply, text: true });
   return `<div class="field"><label style="flex:0 0 auto">${label}</label>
-    <input class="inp" style="flex:1;width:auto" id="${id}" value="${get()}"></div>`;
+    <input class="inp" style="flex:1;width:auto" id="${id}" value="${esc(get())}"></div>`;
 }
 function fToggle(label, get, apply){
   const id = 'fd' + fieldReg.length;
@@ -3856,8 +3860,8 @@ function renderProps(force){
     if (fs.length){
       h += `<div class="sec"><div class="sec-t">Furnishings</div>` +
         fs.map(g => `<div class="fsch">
-          <div class="fsch-r"><span>${g.room}</span><b>${g.total}</b></div>
-          ${g.items.map(i => `<div class="fsch-i"><span>${i.name}</span><b>${i.n}</b></div>`).join('')}
+          <div class="fsch-r"><span>${esc(g.room)}</span><b>${g.total}</b></div>
+          ${g.items.map(i => `<div class="fsch-i"><span>${esc(i.name)}</span><b>${i.n}</b></div>`).join('')}
         </div>`).join('') + `</div>`;
     }
     h += `<div class="empty" style="padding:12px 0">
@@ -3904,7 +3908,7 @@ function roomJump(el){
   if (!r) return '';
   return `<button class="btn sm" id="pickRoom" style="width:100%;justify-content:center;margin-bottom:12px">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 10h9v10"/></svg>
-    Edit floor of ${r.name}</button>`;
+    Edit floor of ${esc(r.name)}</button>`;
 }
 /**
  * Say so when a stair is asking for an opening it cannot have.
@@ -3928,7 +3932,7 @@ function stairCutNote(el){
 }
 
 function phead(t, s, ico){
-  return `<div class="phead"><div class="ico">${ico}</div><div><div class="tt">${t}</div><div class="st">${s}</div></div></div>`;
+  return `<div class="phead"><div class="ico">${ico}</div><div><div class="tt">${esc(t)}</div><div class="st">${s}</div></div></div>`;
 }
 function matCard(id){
   const m = MATS[id] || MATS.plaster;
@@ -3988,7 +3992,6 @@ function renderLib(){
 /** How many search hits to draw before asking for a narrower search. */
 const KIT_HITS = 200;
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 
 function kitSectionHTML(){
   // The manifest is fetched the first time the Library is opened, and this
@@ -4230,7 +4233,7 @@ function renderLayers(){
     P.active = savedActive;
     h += `<div class="layer${i === P.active ? ' on' : ''}" data-floor="${i}">
       <span class="dot"></span>
-      <span class="ln"><span class="lnm">${f.name}</span>
+      <span class="ln"><span class="lnm">${esc(f.name)}</span>
         <span class="lsub">${U.fmtArea(a)} · elev ${U.fmt(f.elevation)}</span></span>
       <span class="eye${f.visible ? '' : ' off'}" data-eye="${i}" title="Show / hide">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -4259,7 +4262,7 @@ function renderLayers(){
   h += vs.length ? vs.map(v => `
     <div class="ver">
       <span class="vth" style="background-image:url(${v.thumb || ''})"></span>
-      <span class="vn"><span class="vnm">${v.label}</span><span class="vt">${new Date(v.at).toLocaleString()}</span></span>
+      <span class="vn"><span class="vnm">${esc(v.label)}</span><span class="vt">${new Date(v.at).toLocaleString()}</span></span>
       <button class="btn sm" data-restore="${v.id}">Open</button>
     </div>`).join('')
     : `<div class="empty" style="padding:16px 0"><div class="es">No saved versions yet.<br>⌘S saves one any time.</div></div>`;
@@ -4327,7 +4330,7 @@ function updateStats(){
   const oe = openEnds().length;
   $('#stats2d').innerHTML =
     `<span>Rooms <b>${st.count}</b></span><span>Area <b>${U.fmtArea(st.area)}</b></span>` +
-    `<span>Walls <b>${walls().length}</b></span><span>Level <b>${floor().name}</b></span>` +
+    `<span>Walls <b>${walls().length}</b></span><span>Level <b>${esc(floor().name)}</b></span>` +
     (oe ? `<span style="color:var(--amber)" title="Wall ends that touch nothing — rooms can't form until they meet">⚠ Open ends <b style="color:var(--amber)">${oe}</b></span>` : '');
 }
 function refreshAll(){
@@ -4529,7 +4532,7 @@ function exportPDF(){
 
   const w = open('', '_blank');
   if (!w){ toast('Allow pop-ups to print the sheet'); return; }
-  w.document.write(`<!DOCTYPE html><html><head><title>${P.name} — ${floor().name}</title>
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(P.name)} — ${esc(floor().name)}</title>
   <style>
     @page{size:A3 landscape;margin:12mm}
     *{box-sizing:border-box;margin:0;padding:0}
@@ -4565,22 +4568,22 @@ function exportPDF(){
         <div class="sched"><div class="cols">
           <div>
             <div class="sh">Room schedule</div>
-            ${rs.map(r => `<div class="row"><span>${r.name}</span><b>${U.fmtArea(r.area)}</b></div>`).join('')}
+            ${rs.map(r => `<div class="row"><span>${esc(r.name)}</span><b>${U.fmtArea(r.area)}</b></div>`).join('')}
             <div class="row tot"><span>Total</span><b>${U.fmtArea(st.area)}</b></div>
           </div>
           <div>
             <div class="sh">Furnishings</div>
             ${fs.length
-              ? fs.map(g => `<div class="grp row"><span>${g.room}</span><b>${g.total}</b></div>` +
-                  g.items.map(i => `<div class="row sub"><span>${i.name}</span><b>${i.n}</b></div>`).join('')).join('')
+              ? fs.map(g => `<div class="grp row"><span>${esc(g.room)}</span><b>${g.total}</b></div>` +
+                  g.items.map(i => `<div class="row sub"><span>${esc(i.name)}</span><b>${i.n}</b></div>`).join('')).join('')
               : '<div class="sub">Nothing placed on this level.</div>'}
           </div>
         </div></div>
       </div>
     </div>
     <div class="tb">
-      <div class="cell big"><div class="k">Project</div><div class="v">${P.name}</div></div>
-      <div class="cell"><div class="k">Level</div><div class="v">${floor().name}</div></div>
+      <div class="cell big"><div class="k">Project</div><div class="v">${esc(P.name)}</div></div>
+      <div class="cell"><div class="k">Level</div><div class="v">${esc(floor().name)}</div></div>
       <div class="cell"><div class="k">Rooms</div><div class="v">${st.count}</div></div>
       <div class="cell"><div class="k">Floor area</div><div class="v">${U.fmtArea(st.area)}</div></div>
       <div class="cell"><div class="k">Ceiling</div><div class="v">${U.fmt(floor().height)}</div></div>

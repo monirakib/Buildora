@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
+    "demo:server": "tsx src/test/demo-server.ts",
     "rotate:keys": "tsx src/scripts/rotate-keys.ts",
     "seed:permits": "tsx src/scripts/seed-permits.ts",
     "seed:build": "tsx src/scripts/seed-build.ts",
@@ -55,9 +56,15 @@
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^8.0.1",
     "@types/web-push": "^3.6.4",
+    "mongodb-memory-server-core": "^11.4.0",
     "tsup": "^8.5.1",
     "tsx": "^4.22.5",
     "typescript": "^5.9.0",
     "vitest": "^4.1.11"
+  },
+  "config": {
+    "mongodbMemoryServer": {
+      "downloadDir": "../../node_modules/.cache/mongodb-memory-server"
+    }
   }
 }

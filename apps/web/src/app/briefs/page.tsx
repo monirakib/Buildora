@@ -32,6 +32,8 @@ export default function BriefsPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
 
   useRegisterAiContext({ page: "briefs", label: "Open briefs" });
 
@@ -45,7 +47,7 @@ export default function BriefsPage() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!user || !token) {
       router.replace("/auth");
       return;
@@ -67,7 +69,7 @@ export default function BriefsPage() {
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [mounted, user, token, router, search, page]);
+  }, [bootstrapped, mounted, user, token, router, search, page]);
 
   const totalPages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
 

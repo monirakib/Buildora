@@ -26,7 +26,7 @@ import { Tender, type TenderDoc } from "../models/Tender";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
 import { refId } from "../utils/refId";
-import { findProjectOr404 } from "./projects.controller";
+import { canViewProject, findProjectOr404 } from "./projects.controller";
 
 /**
  * Contractor tendering.
@@ -259,6 +259,14 @@ export async function getProjectTender(req: Request, res: Response) {
 
   // A draft belongs to nobody but its owner.
   if (tender.status === TenderStatus.DRAFT && !isOwner) {
+    return res.json({ data: { tender: null } });
+  }
+
+  // A published tender is for contractors (who may bid) and the project's own
+  // team. Without this, any logged-in user with a project id could read it,
+  // even though GET /api/tenders/:id refuses them.
+  const isBidder = BIDDER_ROLES.includes(req.auth!.role as UserRole.CONTRACTOR);
+  if (!isOwner && !isBidder && !canViewProject(project, req.auth!)) {
     return res.json({ data: { tender: null } });
   }
 
