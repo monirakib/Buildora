@@ -19,6 +19,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListSkeleton } from "@/components/ui/Skeleton";
 import { Alert } from "@/components/ui/Alert";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { ArrowRight, FolderKanban, Plus } from "lucide-react";
 import { imageAt } from "@/lib/imageUrl";
 
@@ -32,6 +33,7 @@ export default function ProjectsPage() {
   const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [projects, setProjects] = useState<Project[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +48,9 @@ export default function ProjectsPage() {
     }
     (async () => {
       try {
-        setProjects(await listMyProjects(token));
+        const first = await listMyProjects(token);
+        setProjects(first.projects);
+        setNextPage(first.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load your projects");
       } finally {
@@ -54,6 +58,13 @@ export default function ProjectsPage() {
       }
     })();
   }, [bootstrapped, mounted, user, token, router]);
+
+  async function loadMore(page: number) {
+    if (!token) return;
+    const result = await listMyProjects(token, page);
+    setProjects((shown) => appendPage(shown, result.projects));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   const isLandOwner = user?.role === UserRole.LAND_OWNER;
 
@@ -159,6 +170,7 @@ export default function ProjectsPage() {
                 ))}
               </Stagger>
             )}
+            <LoadMore nextPage={nextPage} onLoad={loadMore} />
           </div>
         </div>
       </main>
