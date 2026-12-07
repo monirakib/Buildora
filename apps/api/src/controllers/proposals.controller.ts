@@ -152,8 +152,19 @@ export async function listProjectProposals(req: Request, res: Response) {
   const filter = isOwner
     ? { project: project._id }
     : { project: project._id, architect: req.auth!.sub };
-  const docs = await Proposal.find(filter).sort({ createdAt: -1 }).populate(withRefs);
-  return res.json({ data: { proposals: docs.map(toProposalDto) } });
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Proposal.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .populate(withRefs);
+  const { docs, hasMore } = toPage(found, pageSize);
+  // How many still await an answer, across every page.
+  const pendingCount = await Proposal.countDocuments({
+    ...filter,
+    status: ProposalStatus.PENDING,
+  });
+  return res.json({ data: { proposals: docs.map(toProposalDto), hasMore, pendingCount } });
 }
 
 /** GET /api/proposals/mine — an architect's proposals across all briefs. */

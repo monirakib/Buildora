@@ -25,6 +25,7 @@ import type { ProjectDoc } from "../models/Project";
 import { getForecast, getWeatherForDate } from "../services/weather";
 import { notify, preview } from "../services/notifications";
 import { findProjectOr404 } from "./projects.controller";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * The site diary: one entry per project per day, each stamped with the weather
@@ -232,13 +233,20 @@ export async function listSiteDiary(req: Request, res: Response) {
     return res.status(404).json({ error: { message: "Project not found" } });
   }
 
-  const entries = await SiteDiaryEntry.find({ project: project._id })
+  const { skip, limit, pageSize } = paging(req);
+  // One entry per project per day, so the date alone gives a stable order.
+  const found = await SiteDiaryEntry.find({ project: project._id })
     .sort({ date: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate({ path: "author", select: "name username company" });
+  const { docs, hasMore } = toPage(found, pageSize);
 
   return res.json({
     data: {
-      entries: entries.map(toEntryDto),
+      entries: docs.map(toEntryDto),
+      hasMore,
+      // Totalled over the whole diary, not just this page.
       summary: await buildSummary(project._id),
       hasPlotPin: Boolean(project.location),
     },

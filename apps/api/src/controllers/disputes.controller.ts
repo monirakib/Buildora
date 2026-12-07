@@ -21,6 +21,7 @@ import { Project } from "../models/Project";
 import { User } from "../models/User";
 import { heldBdt, ledgerProblem, updateLedger } from "../services/ledgerIntegrity";
 import { notify, notifyMany, preview } from "../services/notifications";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Disputes over money held in escrow.
@@ -259,15 +260,20 @@ export async function raiseDispute(req: Request, res: Response) {
 /** GET /api/disputes/mine — every dispute the caller is a party to. */
 export async function listMyDisputes(req: Request, res: Response) {
   const callerId = req.auth!.sub;
-  const docs = await Dispute.find({ $or: [{ raisedBy: callerId }, { against: callerId }] })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Dispute.find({ $or: [{ raisedBy: callerId }, { against: callerId }] })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withParties);
+  const { docs, hasMore } = toPage(found, pageSize);
 
   return res.json({
     data: {
       disputes: docs.map((d) =>
         toDto(d, (d.project as unknown as { title?: string })?.title ?? "")
       ),
+      hasMore,
     },
   });
 }
@@ -559,8 +565,25 @@ export async function listProjectDisputes(req: Request, res: Response) {
     return res.status(404).json({ error: { message: "Project not found" } });
   }
 
-  const docs = await Dispute.find({ project: project._id })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  // Page 1 carries every dispute still being decided; closed ones follow.
+  const live =
+    skip === 0
+      ? await Dispute.find({ project: project._id, status: { $in: LIVE_DISPUTE_STATUSES } })
+          .sort({ createdAt: -1 })
+          .populate(withParties)
+      : [];
+  const found = await Dispute.find({
+    project: project._id,
+    status: { $nin: LIVE_DISPUTE_STATUSES },
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withParties);
-  return res.json({ data: { disputes: docs.map((d) => toDto(d, project.title)) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+
+  return res.json({
+    data: { disputes: [...live, ...docs].map((d) => toDto(d, project.title)), hasMore },
+  });
 }

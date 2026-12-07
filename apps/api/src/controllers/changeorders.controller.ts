@@ -14,6 +14,7 @@ import { Milestone } from "../models/Milestone";
 import { updateLedger } from "../services/ledgerIntegrity";
 import { notify, preview } from "../services/notifications";
 import { refId } from "../utils/refId";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Variations to a live construction contract.
@@ -143,10 +144,14 @@ export async function listChangeOrders(req: Request, res: Response) {
     return res.status(404).json({ error: { message: "Build contract not found" } });
   }
 
-  const docs = await ChangeOrder.find({ buildContract: contract._id })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await ChangeOrder.find({ buildContract: contract._id })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(raiserRef);
-  return res.json({ data: { changeOrders: docs.map(toDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { changeOrders: docs.map(toDto), hasMore } });
 }
 
 const decideSchema = z.object({
