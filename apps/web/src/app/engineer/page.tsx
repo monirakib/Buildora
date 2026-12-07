@@ -13,6 +13,7 @@ import {
   type Milestone,
   type StructuralEngagement,
 } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { AccountShell, type NavGroup } from "@/components/account/AccountShell";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { Navbar } from "@/components/landing/Navbar";
@@ -87,6 +88,10 @@ export default function EngineerConsolePage() {
   const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [engagements, setEngagements] = useState<StructuralEngagement[]>([]);
+  // Older finished jobs arrive a page at a time, so the money received is
+  // totalled by the server rather than added up from what is on screen.
+  const [releasedBdt, setReleasedBdt] = useState(0);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [contracts, setContracts] = useState<BuildContract[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [section, setSection] = useState<SectionId>("inspections");
@@ -118,7 +123,9 @@ export default function EngineerConsolePage() {
     (async () => {
       try {
         const [mine, build] = await Promise.all([listMyEngagements(token), listMyBuildWork(token)]);
-        setEngagements(mine);
+        setEngagements(mine.engagements);
+        setReleasedBdt(mine.releasedToMeBdt);
+        setNextPage(mine.hasMore ? 2 : null);
         setContracts(build.contracts);
         setMilestones(build.milestones);
       } catch (err) {
@@ -128,6 +135,12 @@ export default function EngineerConsolePage() {
       }
     })();
   }, [token, user?.role]);
+
+  async function loadMore(page: number) {
+    const result = await listMyEngagements(token!, page);
+    setEngagements((shown) => appendPage(shown, result.engagements));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   const userId = user?.id;
 
@@ -244,7 +257,10 @@ export default function EngineerConsolePage() {
       ) : section === "drawings" ? (
         <DrawingsSection due={drawingsDue} withOwner={withOwner} awaitingEscrow={awaitingEscrow} />
       ) : (
-        <EscrowSection engagements={myEngagements} />
+        <>
+          <EscrowSection engagements={myEngagements} releasedBdt={releasedBdt} />
+          <LoadMore nextPage={nextPage} onLoad={loadMore} />
+        </>
       )}
     </AccountShell>
   );
@@ -461,10 +477,15 @@ function EngagementList({
   );
 }
 
-function EscrowSection({ engagements }: { engagements: StructuralEngagement[] }) {
-  // Held = funded but not yet released. `releasedToEngineerBdt` is only filled
-  // in on approval, so a live engagement contributes its whole fee to "held".
-  const released = engagements.reduce((sum, e) => sum + (e.releasedToEngineerBdt ?? 0), 0);
+function EscrowSection({
+  engagements,
+  releasedBdt,
+}: {
+  engagements: StructuralEngagement[];
+  releasedBdt: number;
+}) {
+  // Held = funded but not yet released. A live engagement contributes its whole
+  // fee to "held". Every live one is in the first page, so these two are complete.
   const held = engagements
     .filter((e) => e.status === StructuralStatus.DRAWINGS_IN_PROGRESS)
     .reduce((sum, e) => sum + e.feeBdt, 0);
@@ -475,14 +496,14 @@ function EscrowSection({ engagements }: { engagements: StructuralEngagement[] })
   return (
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Figure label="Released to you" value={released} tone="emerald" />
+        <Figure label="Released to you" value={releasedBdt} tone="emerald" />
         <Figure label="Held in escrow" value={held} tone="sky" />
         <Figure label="Not yet funded" value={unfunded} tone="stone" />
       </div>
 
       <div className={cardClass}>
         <div className="border-b border-black/5 px-5 py-4 dark:border-white/10">
-          <h2 className="text-sm font-extrabold">Every engagement</h2>
+          <h2 className="text-sm font-extrabold">Your engagements</h2>
           <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
             Your fee, less the platform commission taken when the owner approves.
           </p>

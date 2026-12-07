@@ -15,16 +15,22 @@ function authed(token: string) {
 /** One load of the diary: every entry, the running totals, and the plot check. */
 export interface SiteDiaryResult {
   entries: SiteDiaryEntry[];
+  hasMore: boolean;
   summary: SiteDiarySummary;
   /** False when the brief has no map pin, so no weather can be stamped. */
   hasPlotPin: boolean;
 }
 
-/** GET /api/projects/:id/diary — the whole diary, newest day first. */
-export async function listSiteDiary(token: string, projectId: string): Promise<SiteDiaryResult> {
-  const res = await request<{ data: SiteDiaryResult }>(`/api/projects/${projectId}/diary`, {
-    headers: authed(token),
-  });
+/** GET /api/projects/:id/diary — a page of the diary, newest day first. */
+export async function listSiteDiary(
+  token: string,
+  projectId: string,
+  page = 1
+): Promise<SiteDiaryResult> {
+  const res = await request<{ data: SiteDiaryResult }>(
+    `/api/projects/${projectId}/diary?page=${page}`,
+    { headers: authed(token) }
+  );
   return res.data;
 }
 

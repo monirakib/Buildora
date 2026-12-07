@@ -452,11 +452,15 @@ export async function createInquiry(
 }
 
 /** GET /api/inquiries/mine — sent (land owner) or received (professional). */
-export async function listMyInquiries(token: string): Promise<Inquiry[]> {
-  const res = await request<{ data: { inquiries: Inquiry[] } }>("/api/inquiries/mine", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.data.inquiries;
+export async function listMyInquiries(
+  token: string,
+  page = 1
+): Promise<{ inquiries: Inquiry[]; hasMore: boolean }> {
+  const res = await request<{ data: { inquiries: Inquiry[]; hasMore: boolean } }>(
+    `/api/inquiries/mine?page=${page}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return res.data;
 }
 
 /**

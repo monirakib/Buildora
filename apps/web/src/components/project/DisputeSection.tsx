@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { DisputeScope, DisputeStatus, isDisputeLive, type Dispute } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { listProjectDisputes, raiseDispute, withdrawDispute } from "@/lib/apiResolution";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { surfaceClass } from "@/components/ui/surface";
@@ -56,10 +57,13 @@ export function DisputeSection({
   const [form, setForm] = useState({ targetIndex: "0", reason: "", amountClaimedBdt: "" });
 
   const [loadFailed, setLoadFailed] = useState(false);
+  const [nextPage, setNextPage] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setDisputes(await listProjectDisputes(token, projectId));
+      const result = await listProjectDisputes(token, projectId);
+      setDisputes(result.disputes);
+      setNextPage(result.hasMore ? 2 : null);
       setLoadFailed(false);
     } catch (err) {
       setDisputes([]);
@@ -68,6 +72,12 @@ export function DisputeSection({
       setLoading(false);
     }
   }, [token, projectId]);
+
+  async function loadMore(page: number) {
+    const result = await listProjectDisputes(token, projectId, page);
+    setDisputes((shown) => appendPage(shown, result.disputes));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   useEffect(() => {
     load();
@@ -171,6 +181,7 @@ export function DisputeSection({
             ))}
           </ul>
         )}
+        <LoadMore nextPage={nextPage} onLoad={loadMore} />
 
         {targets.length > 0 && !drafting && (
           <button

@@ -9,6 +9,7 @@ import {
   type Project,
   type Proposal,
 } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { createProposal, decideProposal, listProjectProposals } from "@/lib/apiProjects";
 import { VerifiedBadge } from "@/components/app/VerifiedBadge";
 import { VerifyNotice, useIsVerified } from "@/components/app/VerifyGate";
@@ -54,6 +55,7 @@ export function ProposalsSection({
   onChanged: () => void;
 }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -74,7 +76,9 @@ export function ProposalsSection({
   useEffect(() => {
     (async () => {
       try {
-        setProposals(await listProjectProposals(token, project.id));
+        const result = await listProjectProposals(token, project.id);
+        setProposals(result.proposals);
+        setNextPage(result.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load proposals");
       } finally {
@@ -82,6 +86,12 @@ export function ProposalsSection({
       }
     })();
   }, [token, project.id]);
+
+  async function loadMore(page: number) {
+    const result = await listProjectProposals(token, project.id, page);
+    setProposals((shown) => appendPage(shown, result.proposals));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   async function decide(id: string, action: "accept" | "decline" | "withdraw") {
     setBusyId(id);
@@ -231,6 +241,7 @@ export function ProposalsSection({
               </div>
             </div>
           ))}
+          <LoadMore nextPage={nextPage} onLoad={loadMore} />
 
           {/* Architects pitch here while the brief is open and they have no live
               proposal — and only once verified, since an unverified architect's
