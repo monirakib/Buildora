@@ -11,6 +11,8 @@ import {
 } from "@/lib/apiResolution";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 const cardClass = `${surfaceClass} p-5 sm:p-6`;
 const inputClass =
@@ -56,11 +58,15 @@ export function ChangeOrderSection({
     timelineDeltaWeeks: "0",
   });
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
     try {
       setOrders(await listChangeOrders(token, buildContractId));
-    } catch {
+      setLoadFailed(false);
+    } catch (err) {
       setOrders([]);
+      setLoadFailed(!isNotVisible(err));
     } finally {
       setLoading(false);
     }
@@ -84,6 +90,9 @@ export function ChangeOrderSection({
     }
   }
 
+  if (loadFailed) {
+    return <LoadError message="Couldn't load the variations." onRetry={() => void load()} />;
+  }
   if (loading) return null;
   // Nothing to say to someone who can neither raise nor decide one.
   if (orders.length === 0 && !isContractor) return null;
