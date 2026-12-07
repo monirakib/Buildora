@@ -56,6 +56,12 @@ import { listProjectDisputes } from "../controllers/disputes.controller";
 import { estimateProject, latestEstimate } from "../controllers/estimator.controller";
 import { chooseFurniture } from "../controllers/furnish.controller";
 import { getDesignMaterials } from "../controllers/materials.controller";
+import {
+  addDesignComment,
+  deleteDesignComment,
+  listDesignComments,
+  resolveDesignComment,
+} from "../controllers/designcomments.controller";
 import { draftProposal } from "../controllers/aiCoach.controller";
 import {
   disableProjectShare,
@@ -153,6 +159,13 @@ projectsRouter.put("/:id/studio", requireVerified, saveStudioDesign);
 // Before "/:id/studio/versions/:vid", so "versions" is never read as an id.
 projectsRouter.post("/:id/studio/versions", requireVerified, saveStudioVersion);
 projectsRouter.get("/:id/studio/versions/:vid", getStudioVersion);
+
+// Comments pinned on the design. The owner writes them too, though only the
+// architect can change the drawing itself.
+projectsRouter.get("/:id/studio/comments", listDesignComments);
+projectsRouter.post("/:id/studio/comments", requireVerified, addDesignComment);
+projectsRouter.patch("/:id/studio/comments/:commentId", requireVerified, resolveDesignComment);
+projectsRouter.delete("/:id/studio/comments/:commentId", requireVerified, deleteDesignComment);
 
 // The materials the drawing needs, matched to marketplace listings.
 projectsRouter.get("/:id/materials", getDesignMaterials);

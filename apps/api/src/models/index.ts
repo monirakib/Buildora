@@ -31,6 +31,7 @@ import { Conversation } from "./Conversation";
 import { CostEstimateSnapshot } from "./CostEstimateSnapshot";
 import { CostIndex } from "./CostIndex";
 import { DapZone } from "./DapZone";
+import { DesignComment } from "./DesignComment";
 import { Dispute } from "./Dispute";
 import { EcpsApplication } from "./EcpsApplication";
 import { EcpsStep } from "./EcpsStep";
@@ -89,6 +90,7 @@ export const allModels = [
   CostEstimateSnapshot,
   CostIndex,
   DapZone,
+  DesignComment,
   Dispute,
   EcpsApplication,
   EcpsStep,
