@@ -51,7 +51,9 @@ export function DesignStudioCard({ project, token }: { project: Project; token: 
         <div>
           <h2 className="text-lg font-black tracking-tight">Design Studio</h2>
           <p className="mt-1 text-sm text-stone-600 dark:text-slate-400">
-            Draw the building in 2D and 3D — walls, doors, windows, stairs, furniture and finishes.
+            {canEdit
+              ? "Draw the building in 2D and 3D — walls, doors, windows, stairs, furniture and finishes."
+              : "See your building in 2D and 3D, walk through it, and pin comments on any room."}
           </p>
         </div>
         <Link
