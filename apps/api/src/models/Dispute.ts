@@ -1,5 +1,10 @@
 import { Schema, model, type Types } from "mongoose";
-import { DisputeResolution, DisputeScope, DisputeStatus } from "@buildora/shared";
+import {
+  DisputeResolution,
+  DisputeScope,
+  DisputeStatus,
+  LIVE_DISPUTE_STATUSES,
+} from "@buildora/shared";
 
 /**
  * A disagreement over money that is already in escrow.
@@ -82,11 +87,19 @@ const disputeSchema = new Schema<DisputeDoc>(
     resolvedBy: { type: Schema.Types.ObjectId, ref: "User" },
     resolvedAt: { type: Date },
   },
-  { timestamps: true }
+  // A save based on an out-of-date copy is rejected instead of overwriting.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 // The freeze check runs on every release, so it gets its own compound index.
 disputeSchema.index({ target: 1, status: 1 });
+
+// One open dispute per thing. Two requests arriving together can both pass the
+// check in raiseDispute; this index is what refuses the second one.
+disputeSchema.index(
+  { target: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: [...LIVE_DISPUTE_STATUSES] } } }
+);
 
 /**
  * `/api/disputes/mine` — `{ $or: [{ raisedBy: me }, { against: me }] }`,

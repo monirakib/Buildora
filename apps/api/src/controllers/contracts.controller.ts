@@ -17,6 +17,7 @@ import { Contract, type ContractDoc } from "../models/Contract";
 import { Project } from "../models/Project";
 import { Proposal } from "../models/Proposal";
 import { hasLiveDispute } from "./disputes.controller";
+import { heldBdt } from "../services/ledgerIntegrity";
 import { notify } from "../services/notifications";
 import { findProjectOr404 } from "./projects.controller";
 
@@ -397,6 +398,11 @@ export async function decideDeliverable(req: Request, res: Response) {
           code: "DISPUTE_OPEN",
           message: "This contract's escrow is frozen while the dispute on it is being reviewed",
         },
+      });
+    } else if (heldBdt(doc.payments) < doc.designFeeBdt) {
+      // A dispute may already have refunded this money. It can't be paid twice.
+      return res.status(409).json({
+        error: { message: "The design fee is no longer in escrow, so it can't be released" },
       });
     } else {
       // Design approved: split the escrowed design fee between the platform

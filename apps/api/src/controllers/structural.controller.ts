@@ -25,6 +25,7 @@ import {
 } from "../models/StructuralEngagement";
 import { User } from "../models/User";
 import { hasLiveDispute } from "./disputes.controller";
+import { heldBdt } from "../services/ledgerIntegrity";
 import { notify, preview } from "../services/notifications";
 
 /**
@@ -508,6 +509,12 @@ export async function reviewDrawings(req: Request, res: Response) {
       },
     });
   }
+  // A dispute may already have refunded this money. It can't be paid twice.
+  if (heldBdt(doc.payments) < doc.feeBdt) {
+    return res.status(409).json({
+      error: { message: "The fee is no longer in escrow, so it can't be released" },
+    });
+  }
 
   // Approved — settle the money and move the project along.
   pending.status = DeliverableStatus.APPROVED;
@@ -608,14 +615,11 @@ export async function cancelEngagement(req: Request, res: Response) {
     .safeParse(req.body ?? {});
   const reason = parsed.success ? parsed.data.reason : undefined;
 
-  // Anything already in escrow goes back to the owner. Nothing has been
-  // released at this point — release only happens on approval, which ends the
-  // engagement — so refunding the deposit in full is always correct here.
-  const deposited = doc.payments
-    .filter((p) => p.kind === PaymentKind.ESCROW_DEPOSIT)
-    .reduce((sum, p) => sum + p.amountBdt, 0);
-  if (deposited > 0) {
-    doc.payments.push({ kind: PaymentKind.REFUND, amountBdt: deposited, at: new Date() });
+  // Whatever is still in escrow goes back to the owner. Not the whole deposit:
+  // a dispute may already have refunded some or all of it.
+  const refund = heldBdt(doc.payments);
+  if (refund > 0) {
+    doc.payments.push({ kind: PaymentKind.REFUND, amountBdt: refund, at: new Date() });
   }
 
   doc.status = StructuralStatus.CANCELLED;
@@ -631,9 +635,9 @@ export async function cancelEngagement(req: Request, res: Response) {
     title: "Structural engagement cancelled",
     body: reason
       ? preview(reason, 120)
-      : deposited > 0
-        ? `৳${deposited.toLocaleString("en-BD")} refunded from escrow.`
-        : "No money had been deposited.",
+      : refund > 0
+        ? `৳${refund.toLocaleString("en-BD")} refunded from escrow.`
+        : "No money was held in escrow.",
     link: `/projects/${idOf(doc.project)}`,
     actorId: req.auth!.sub,
   });

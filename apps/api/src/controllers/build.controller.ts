@@ -19,7 +19,7 @@ import { InspectionTemplate } from "../models/InspectionTemplate";
 import { Milestone, type InspectionDoc, type MilestoneDoc } from "../models/Milestone";
 import { Project, type ProjectDoc } from "../models/Project";
 import { hasLiveDispute } from "./disputes.controller";
-import { ledgerProblem } from "../services/ledgerIntegrity";
+import { ledgerProblem, updateLedger } from "../services/ledgerIntegrity";
 import { notify } from "../services/notifications";
 import { refId } from "../utils/refId";
 import { findProjectOr404 } from "./projects.controller";
@@ -282,11 +282,16 @@ export async function fundMilestone(req: Request, res: Response) {
     return res.status(409).json({ error: { message: "This milestone is already funded" } });
   }
 
-  await applyMilestoneFunding(contract, milestone, parsed.data.method, parsed.data.reference);
+  const funded = await applyMilestoneFunding(
+    contract,
+    milestone,
+    parsed.data.method,
+    parsed.data.reference
+  );
 
   return res.json({
     data: {
-      contract: toContractDto(contract, ""),
+      contract: toContractDto(funded, ""),
       milestones: await loadSchedule(contract._id),
     },
   });
@@ -309,17 +314,24 @@ export async function applyMilestoneFunding(
   const problem = ledgerProblem(milestone, `milestone ${milestone._id}`);
   if (problem) throw new Error(`${problem.code}: milestone ${milestone._id}`);
 
-  contract.payments.push({
-    kind: PaymentKind.ESCROW_DEPOSIT,
-    amountBdt: milestone.amountBdt,
-    method,
-    reference,
-    at: new Date(),
-  });
-  await contract.save();
-
+  // The milestone is saved first because it is the gate: if the same stage is
+  // being funded twice at once, the second save fails here, before any money
+  // is written to the ledger.
   milestone.status = MilestoneStatus.FUNDED;
   await milestone.save();
+
+  const updated = await updateLedger(
+    () => BuildContract.findById(contract._id).populate(withParties),
+    (fresh) => {
+      fresh.payments.push({
+        kind: PaymentKind.ESCROW_DEPOSIT,
+        amountBdt: milestone.amountBdt,
+        method,
+        reference,
+        at: new Date(),
+      });
+    }
+  );
 
   void notify(refId(contract.contractor), {
     type: NotificationType.MILESTONE,
@@ -327,6 +339,8 @@ export async function applyMilestoneFunding(
     body: `"${milestone.title}" is in escrow. You can start this stage.`,
     link: `/projects/${refId(contract.project)}`,
   });
+
+  return updated;
 }
 
 /** POST /api/build/:id/milestones/:milestoneId/claim — contractor says it's done. */
@@ -552,14 +566,8 @@ export async function releaseMilestone(req: Request, res: Response) {
   const commission = Math.round(milestone.amountBdt * contract.commissionRate);
   const net = milestone.amountBdt - commission;
 
-  contract.payments.push({
-    kind: PaymentKind.ESCROW_RELEASE,
-    amountBdt: net,
-    at: new Date(),
-  });
-  contract.releasedToContractorBdt += net;
-  contract.commissionBdt += commission;
-
+  // Saved first, as the gate: a second release of this stage fails on this
+  // save, before the ledger is touched.
   milestone.status = MilestoneStatus.RELEASED;
   milestone.releasedAt = new Date();
   milestone.releasedAmountBdt = net;
@@ -570,11 +578,18 @@ export async function releaseMilestone(req: Request, res: Response) {
     buildContract: contract._id,
     status: { $ne: MilestoneStatus.RELEASED },
   });
+  const updated = await updateLedger(
+    () => BuildContract.findById(contract._id).populate(withParties),
+    (fresh) => {
+      fresh.payments.push({ kind: PaymentKind.ESCROW_RELEASE, amountBdt: net, at: new Date() });
+      fresh.releasedToContractorBdt += net;
+      fresh.commissionBdt += commission;
+      if (outstanding === 0) fresh.status = BuildContractStatus.COMPLETED;
+    }
+  );
   if (outstanding === 0) {
-    contract.status = BuildContractStatus.COMPLETED;
     await Project.findByIdAndUpdate(contract.project, { status: ProjectStatus.COMPLETED });
   }
-  await contract.save();
 
   void notify(refId(contract.contractor), {
     type: NotificationType.MILESTONE,
@@ -586,7 +601,7 @@ export async function releaseMilestone(req: Request, res: Response) {
 
   return res.json({
     data: {
-      contract: toContractDto(contract, ""),
+      contract: toContractDto(updated, ""),
       milestones: await loadSchedule(contract._id),
       completed: outstanding === 0,
     },

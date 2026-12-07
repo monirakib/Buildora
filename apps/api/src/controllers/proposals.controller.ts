@@ -216,12 +216,20 @@ export async function acceptProposal(req: Request, res: Response) {
     });
   }
 
+  // Claim the project in one database step: the filter only matches while the
+  // brief is still open, so of two acceptances arriving together only one wins.
+  const claimed = await Project.findOneAndUpdate(
+    { _id: project._id, status: ProjectStatus.BRIEF_POSTED },
+    { architect: proposal.architect, status: ProjectStatus.CONCEPT_STAGE }
+  );
+  if (!claimed) {
+    return res
+      .status(409)
+      .json({ error: { message: "An architect is already engaged on this project" } });
+  }
+
   proposal.status = ProposalStatus.ACCEPTED;
   await proposal.save();
-
-  project.architect = proposal.architect;
-  project.status = ProjectStatus.CONCEPT_STAGE;
-  await project.save();
 
   // Collect the losing architects before the update, so we can tell them too.
   const losers = await Proposal.find({

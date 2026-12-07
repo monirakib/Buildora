@@ -172,36 +172,48 @@ export async function checkoutCart(req: Request, res: Response) {
   }
   const { deliveryAddress, phone, note, projectId } = parsed.data;
 
-  const cart = await Cart.findOne({ user: req.auth!.sub });
-  if (!cart || cart.items.length === 0) {
+  // Empty the cart and get what was in it, in one database step
+  // (findOneAndUpdate returns the document as it was *before* the update). A
+  // second click arriving at the same moment finds nothing left to order.
+  const cart = await Cart.findOneAndUpdate(
+    { user: req.auth!.sub, "items.0": { $exists: true } },
+    { $set: { items: [] } }
+  );
+  if (!cart) {
     return res.status(400).json({ error: { message: "Your cart is empty" } });
   }
 
   const orders: MarketOrderShape[] = [];
-  for (const line of cart.items) {
-    const product = await Product.findOne({ _id: line.product, isActive: true });
-    if (!product) continue;
-    const doc = await placeOrderFor({
-      buyerId: req.auth!.sub,
-      product,
-      quantity: line.quantity,
-      deliveryAddress,
-      phone,
-      note,
-      projectId,
-    });
-    orders.push(toOrder(doc));
+  const unhandled = [...cart.items];
+  try {
+    for (const line of cart.items) {
+      const product = await Product.findOne({ _id: line.product, isActive: true });
+      if (product) {
+        const doc = await placeOrderFor({
+          buyerId: req.auth!.sub,
+          product,
+          quantity: line.quantity,
+          deliveryAddress,
+          phone,
+          note,
+          projectId,
+        });
+        orders.push(toOrder(doc));
+      }
+      unhandled.shift();
+    }
+  } catch (err) {
+    // Put back whatever wasn't ordered, so a failure never loses the cart.
+    await Cart.updateOne({ _id: cart._id }, { $push: { items: { $each: unhandled } } });
+    throw err;
   }
 
   if (orders.length === 0) {
+    await Cart.updateOne({ _id: cart._id }, { $set: { items: cart.items } });
     return res
       .status(409)
       .json({ error: { message: "Everything in your cart is no longer available" } });
   }
-
-  // The cart is spent: the orders are the record now.
-  cart.items = [];
-  await cart.save();
 
   return res.status(201).json({ data: { orders, cart: await loadCart(req.auth!.sub) } });
 }
