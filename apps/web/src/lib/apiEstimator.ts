@@ -1,4 +1,9 @@
-import type { CostEstimate, DeliveryEstimate, EstimateSnapshot } from "@buildora/shared";
+import type {
+  CostEstimate,
+  DeliveryEstimate,
+  EstimateSnapshot,
+  LiveEstimate,
+} from "@buildora/shared";
 import { request } from "./api";
 
 function authed(token: string) {
@@ -28,6 +33,18 @@ export async function estimateProject(token: string, projectId: string): Promise
     headers: authed(token),
   });
   return res.data;
+}
+
+/** GET /api/projects/:id/estimate/latest — figures only, no AI summary. */
+export async function getLiveEstimate(
+  token: string,
+  projectId: string
+): Promise<LiveEstimate | null> {
+  const res = await request<{ data: { estimate: LiveEstimate | null } }>(
+    `/api/projects/${projectId}/estimate/latest`,
+    { headers: authed(token) }
+  );
+  return res.data.estimate;
 }
 
 /** GET /api/marketplace/products/:id/delivery?projectId= */

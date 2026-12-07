@@ -111,6 +111,9 @@ test("on a phone the drawing gets the screen and a finger moves it", async () =>
   expect(stage.width).toBe(390);
   expect(stage.height).toBeGreaterThan(450);
 
+  // The build cost is on screen without scrolling the status bar.
+  await expect(page.getByRole("button", { name: /^Cost ৳/ })).toBeInViewport();
+
   // The side panel opens only when asked for.
   const panel = page.locator(".panel");
   await expect(panel).toBeHidden();

@@ -30,13 +30,16 @@ await useThrowawayDb({
   API_BASE_URL: `http://localhost:${PORT}`,
 });
 
-// DAP zones and RAJUK fee rules, loaded by the same script the real app uses.
-const seeded = spawnSync("pnpm", ["exec", "tsx", "src/scripts/seed-permits.ts"], {
-  stdio: "inherit",
-  shell: true,
-  env: process.env,
-});
-if (seeded.status !== 0) throw new Error("Couldn't seed the permit rules");
+// DAP zones, RAJUK fee rules and BOQ rates, loaded by the same scripts the real
+// app uses.
+for (const script of ["seed-permits", "seed-build"]) {
+  const seeded = spawnSync("pnpm", ["exec", "tsx", `src/scripts/${script}.ts`], {
+    stdio: "inherit",
+    shell: true,
+    env: process.env,
+  });
+  if (seeded.status !== 0) throw new Error(`Couldn't run ${script}`);
+}
 
 // App code is imported only now, after the settings above are in place.
 const { connectDb } = await import("../db/mongoose");
