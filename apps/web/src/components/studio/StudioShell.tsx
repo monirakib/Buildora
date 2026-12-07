@@ -15,6 +15,7 @@ import { studioFloorToPlanInput, type StudioMirrorFloor } from "@/lib/studioToFl
 import type { ThemeMode } from "@/lib/frames";
 import { useSession } from "@/store/useSession";
 import { useTheme } from "@/store/useTheme";
+import { StudioComments, type StudioPins } from "./StudioComments";
 import { PLANS_SAVED_EVENT, StudioCost } from "./StudioCost";
 import "./design3d.css";
 
@@ -34,6 +35,8 @@ import "./design3d.css";
 export function StudioShell({ projectId }: { projectId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Set once the engine is up, if there is a saved design to comment on. */
+  const [comments, setComments] = useState<{ studio: StudioPins; canEdit: boolean } | null>(null);
 
   /**
    * The studio is a viewport-filling tool and the page behind it is not meant
@@ -80,6 +83,11 @@ export function StudioShell({ projectId }: { projectId: string }) {
           api: makeApi(projectId),
           canEdit: seed.canEdit,
           seed,
+          // With nothing saved the studio shows a sample villa, which is not
+          // something to comment on.
+          onReady: (studio: StudioPins) => {
+            if (seed.design) setComments({ studio, canEdit: seed.canEdit });
+          },
         });
       } catch (err) {
         // Without this the screen would stay on "Loading" for ever.
@@ -95,6 +103,7 @@ export function StudioShell({ projectId }: { projectId: string }) {
 
     return () => {
       cancelled = true;
+      setComments(null);
       dispose?.();
     };
   }, [projectId]);
@@ -281,6 +290,7 @@ export function StudioShell({ projectId }: { projectId: string }) {
         <footer className="statusbar">
           {/* First, so it stays on screen on a phone, where the bar scrolls. */}
           <StudioCost projectId={projectId} />
+          {comments && <StudioComments projectId={projectId} {...comments} />}
           <button className="sb-btn on" id="sbSnapGrid" title="Snap to grid">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg> Grid snap
           </button>

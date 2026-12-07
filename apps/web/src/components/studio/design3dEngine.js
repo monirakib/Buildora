@@ -58,9 +58,11 @@ import { furnishRoom } from "../../lib/furnishRoom";
  * @param {object}      opts.api     save / versions / advice / mirror / setTheme
  * @param {boolean}     opts.canEdit false makes the whole tool read-only
  * @param {object|null} opts.seed    `{ design, versions }` already fetched
+ * @param {(studio: import('./StudioComments').StudioPins) => void} [opts.onReady]
+ *   given the handle the comments panel uses to place and show pins
  * @returns {() => void} dispose
  */
-export function boot({ root, api, canEdit, seed }) {
+export function boot({ root, api, canEdit, seed, onReady }) {
 
 // Scoped in place of `document.querySelector`. The studio's markup all lives
 // under one element, so this one substitution keeps roughly two hundred lookups
@@ -1820,6 +1822,12 @@ const rootBuild = new THREE.Group();   // walls / slabs / objects
 const rootGiz   = new THREE.Group();   // selection + preview gizmos
 scene.add(rootBuild, rootGiz);
 
+// Numbered markers for the comments, handed in by the comments panel. They are
+// not part of the drawing: never saved with it, only drawn over it.
+let pins = [];
+/** Nudged up the page so a pin doesn't cover the room's name. */
+const pinPoint = p => [p.point[0], p.point[1] - 2];
+
 function disposeTree(g){
   g.traverse(o => { if (o.isMesh || o.isSprite){ o.geometry && o.geometry.dispose(); } });
   g.clear();
@@ -2022,6 +2030,13 @@ function rebuild3D(){
     for (const e of f.elements){
       const o = buildObject(e, elev);
       if (o) grp.add(o);
+    }
+    for (const p of pins){
+      if (p.floorId !== f.id) continue;
+      const marker = makeLabel(String(p.number), { size: p.active ? 3 : 2, pad: 24, font: 800 });
+      const [x, z] = pinPoint(p);
+      marker.position.set(x, elev + f.height * .75, z);
+      grp.add(marker);
     }
     rootBuild.add(grp);
   });
@@ -2440,6 +2455,18 @@ function draw2D(){
   if (showCfg.dims) drawDims2D(labelBoxes);
   if (measure) drawMeasure2D();
   drawGhost2D();
+
+  // ── comment pins
+  for (const p of pins){
+    if (p.floorId !== floor().id) continue;
+    const [x, y] = w2s(pinPoint(p));
+    g2.fillStyle = PAL.sel;
+    g2.beginPath(); g2.arc(x, y, p.active ? 14 : 10, 0, 7); g2.fill();
+    g2.fillStyle = PAL.badgeFg;
+    g2.font = '800 11px ' + UI_FONT + ', system-ui, sans-serif';
+    g2.textAlign = 'center'; g2.textBaseline = 'middle';
+    g2.fillText(String(p.number), x, y);
+  }
 
   // ── open wall ends: the reason a room won't form
   for (const p of openEnds()){
@@ -5123,6 +5150,35 @@ function init(){
   });
 }
 init();
+
+// What the comments panel (React, in StudioComments) may ask of the drawing.
+if (onReady) onReady({
+  /** Every floor with its rooms, for choosing what a comment is about. */
+  places: () => P.floors.map(f => {
+    const found = detectRooms(f);
+    const ends = walls(f).flatMap(w => [w.a, w.b]);
+    const middle = i => ends.reduce((sum, p) => sum + p[i], 0) / (ends.length || 1);
+    return {
+      id: f.id, name: f.name,
+      centre: [middle(0), middle(1)],
+      rooms: found.map(r => ({ name: r.name, point: [r.c[0], r.c[1]] })),
+    };
+  }),
+  activeFloorId: () => floor().id,
+  showFloor(id){
+    const i = P.floors.findIndex(f => f.id === id);
+    if (i < 0 || i === P.active) return;
+    P.active = i;
+    sel = null; selRoom = null;
+    refreshAll();
+  },
+  setPins(next){
+    if (disposed) return;
+    pins = next;
+    rebuild3D();
+    draw2D();
+  },
+});
 
 // Small scripting hook — handy in the browser console (BDS.project, BDS.rooms(), …)
 window.BDS = {
