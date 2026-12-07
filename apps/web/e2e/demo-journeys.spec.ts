@@ -1,0 +1,204 @@
+import type { Browser, Page } from "@playwright/test";
+import { expect, test, watch } from "./fixtures";
+
+/**
+ * The demo journeys, in the order you'd present them. Each is a real person
+ * clicking through the real app. The accounts and starting data come from
+ * apps/api/src/test/demo-server.ts and are recreated on every run.
+ *
+ * Watch them happen in a real window with:
+ *   pnpm --filter ./apps/web e2e demo-journeys --headed
+ */
+const PASSWORD = "demo-password-123";
+
+// One logged-in window per account, reused across journeys (login is rate limited).
+const windows = new Map<string, Page>();
+// Script errors and security-policy refusals from those windows (see fixtures.ts).
+const errors: string[] = [];
+
+async function signIn(browser: Browser, username: string): Promise<Page> {
+  const open = windows.get(username);
+  if (open) return open;
+
+  const context = await browser.newContext({
+    baseURL: "http://localhost:3100",
+    viewport: { width: 1280, height: 800 },
+  });
+  const page = await context.newPage();
+  await watch(page, errors);
+  await page.goto("/auth");
+  await page.locator('input[autocomplete="username"]').fill(username);
+  await page.locator('input[autocomplete="current-password"]').fill(PASSWORD);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL("**/dashboard");
+  windows.set(username, page);
+  return page;
+}
+
+/** Opens a project from the "Your projects" list and returns its path. */
+async function openProject(page: Page, title: string) {
+  await page.goto("/projects");
+  await page.getByRole("link", { name: new RegExp(title) }).click();
+  await page.waitForURL(/\/projects\/[a-f0-9]{24}/);
+  return new URL(page.url()).pathname;
+}
+
+test.afterEach(() => {
+  expect(errors.splice(0)).toEqual([]);
+});
+
+test("1. a land owner posts a brief, hires an architect and pays the concept fee", async ({
+  browser,
+}) => {
+  const owner = await signIn(browser, "demo_owner");
+  await owner.goto("/projects/new");
+  await owner.locator("#title").fill("Rooftop Garden Apartments");
+  await owner.locator("#description").fill("A six storey family building with a rooftop garden.");
+  await owner.locator("#address").fill("House 12, Road 5");
+  await owner.locator("#areaName").fill("Dhanmondi");
+  await owner.locator("#landAreaKatha").fill("5");
+  await owner.getByText("Family homes & apartments").click(); // building type
+  await owner.locator("#floors").fill("6");
+  await owner.getByRole("button", { name: "Post brief to architects" }).click();
+  await owner.waitForURL(/\/projects\/[a-f0-9]{24}/);
+  const project = new URL(owner.url()).pathname;
+
+  const architect = await signIn(browser, "demo_architect");
+  await architect.goto(`${project}?tab=architect`);
+  await architect
+    .getByPlaceholder(/Why you're the right fit/)
+    .fill("I design family homes with good daylight and cross ventilation.");
+  await architect.getByPlaceholder("500–1000").fill("800");
+  await architect.getByPlaceholder("1,50,000").fill("150000");
+  await architect.getByRole("button", { name: "Send proposal" }).click();
+  await expect(architect.getByRole("button", { name: /withdraw/i })).toBeVisible();
+
+  await owner.goto(`${project}?tab=architect`);
+  await owner.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(owner.getByText("Awaiting concept fee")).toBeVisible();
+
+  // The concept fee, recorded as a sandbox payment (no real money moves).
+  await owner.getByPlaceholder(/TrxID/).fill("DEMO12345");
+  await owner.getByRole("button", { name: "Pay now" }).click();
+  await expect(owner.getByText("Awaiting concept fee")).toBeHidden();
+});
+
+test("2. the architect edits the design in the 3D studio", async ({ browser }) => {
+  const architect = await signIn(browser, "demo_architect");
+  const project = await openProject(architect, "Lakeview Family House");
+  await architect.goto(`${project}/studio`);
+
+  // A floor name that tries to run a script. The studio must show it as plain text.
+  const attack = '"><img src=x onerror="window.hacked=true">';
+  const nameField = architect.locator(".field", { hasText: "Name" }).locator("input").first();
+  const saved = architect.waitForResponse(
+    (r) => r.url().includes("/studio") && r.request().method() === "PUT" && r.ok()
+  );
+  await nameField.fill(attack);
+  await nameField.press("Tab");
+  await saved;
+
+  // Reload, so the name now comes back from the database.
+  await architect.reload();
+  await expect(architect.locator("#floorChip")).toHaveText(attack);
+  await expect(nameField).toHaveValue(attack);
+  expect(await architect.evaluate(() => (window as { hacked?: boolean }).hacked)).toBeUndefined();
+});
+
+test("3. checking permit rules and estimating the RAJUK fee", async ({ page }) => {
+  await page.goto("/permits");
+  await page.getByPlaceholder(/Search your area/).fill("Uttara");
+  await expect(page.getByText(/FAR/).first()).toBeVisible();
+
+  await page.getByPlaceholder("Proposed floor area (m²)").fill("500");
+  await page.getByRole("button", { name: "Estimate fee" }).click();
+  await expect(page.getByText("Estimated total")).toBeVisible();
+});
+
+test("4. a land owner buys materials and the supplier confirms", async ({ browser }) => {
+  const owner = await signIn(browser, "demo_owner");
+  await owner.goto("/marketplace");
+  await owner.getByRole("button", { name: /: Demo Portland Cement/ }).click();
+  await owner.getByRole("button", { name: /^Cart \(1 item\)/ }).click();
+  const cart = owner.getByLabel("Your cart");
+  await cart.getByRole("button", { name: /Checkout/ }).click();
+  await cart.getByPlaceholder("House, road, area, city").fill("Road 7, Sector 4, Uttara");
+  await cart.locator('input[type="tel"]').fill("01700000000");
+  await cart.getByRole("button", { name: /^Place order/ }).click();
+  await expect(cart.getByText("Orders placed")).toBeVisible();
+
+  const supplier = await signIn(browser, "demo_supplier");
+  await supplier.goto("/marketplace/orders");
+  await supplier.getByRole("button", { name: "Confirm", exact: true }).click();
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await supplier.locator('input[type="date"]').fill(tomorrow);
+  await supplier.getByRole("button", { name: "Confirm order" }).click();
+  await expect(supplier.getByText("Confirmed").first()).toBeVisible();
+});
+
+test("5. a tender goes out, a contractor bids, the owner awards it", async ({ browser }) => {
+  const owner = await signIn(browser, "demo_owner");
+  const project = await openProject(owner, "Lakeview Family House");
+  await owner.goto(`${project}?tab=contractor`);
+  await owner.getByRole("button", { name: "Publish for bidding" }).click();
+  await expect(owner.getByRole("button", { name: "Close bidding now" })).toBeVisible();
+
+  const contractor = await signIn(browser, "demo_contractor");
+  await contractor.goto("/tenders");
+  await contractor.getByRole("link", { name: /Foundation and frame works/ }).click();
+  await contractor.locator('table input[type="number"]').first().fill("450");
+  await contractor.getByLabel(/How many weeks/).fill("20");
+  const bidSent = contractor.waitForResponse(
+    (r) => r.url().includes("/bids") && r.request().method() === "POST" && r.ok()
+  );
+  await contractor.getByRole("button", { name: "Submit sealed bid" }).click();
+  await bidSent;
+
+  await owner.goto(`${project}?tab=contractor`);
+  await owner.getByRole("button", { name: "Close bidding now" }).click();
+  owner.once("dialog", (dialog) => dialog.accept()); // "Award this build to…?"
+  await owner.getByRole("button", { name: "Award", exact: true }).click();
+  await expect(owner.getByText("Awarded").first()).toBeVisible();
+});
+
+// Visits the screens the journeys above don't, so the security policy is
+// checked on them too, and each one survives being loaded directly.
+test("the other signed-in screens load", async ({ browser }) => {
+  const owner = await signIn(browser, "demo_owner");
+  const project = await openProject(owner, "Lakeview Family House");
+  const screens = [
+    "/dashboard",
+    "/messages",
+    "/meetings",
+    "/inquiries",
+    "/account",
+    "/profile",
+    "/marketplace/orders",
+    "/architects",
+    "/engineers",
+    "/contractors",
+    `${project}?tab=site-diary`,
+    `${project}?tab=documents`,
+    `${project}/report`,
+  ];
+  for (const screen of screens) {
+    await owner.goto(screen);
+    await owner.waitForLoadState("networkidle");
+    await expect(owner, `${screen} bounced to the login page`).not.toHaveURL(/\/auth/);
+  }
+
+  // The studio's furniture library and 3D kit models.
+  const architect = await signIn(browser, "demo_architect");
+  await architect.goto(`${project}/studio`);
+  await architect.getByText("Library", { exact: true }).click();
+  await architect.waitForLoadState("networkidle");
+});
+
+test("a wrong password is refused", async ({ page }) => {
+  await page.goto("/auth");
+  await page.locator('input[autocomplete="username"]').fill("demo_owner");
+  await page.locator('input[autocomplete="current-password"]').fill("definitely-wrong-pass");
+  await page.locator('button[type="submit"]').click();
+  await expect(page.getByText(/invalid credentials/i)).toBeVisible();
+  await expect(page).toHaveURL(/\/auth/);
+});

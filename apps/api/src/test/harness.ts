@@ -35,12 +35,18 @@ const OFFLINE_SETTINGS = {
   SSLCZ_STORE_PASSWORD: "",
 };
 
-export async function startTestApi() {
+/** Starts a temporary MongoDB and points the app at it. Call before importing app code. */
+export async function useThrowawayDb(settings: Record<string, string> = {}) {
   const mongo = await MongoMemoryServer.create();
   const uri = mongo.getUri("buildora_test");
   // Belt and braces: these tests write and delete data, so never a remote database.
   if (!uri.startsWith("mongodb://127.0.0.1")) throw new Error(`Refusing to test against ${uri}`);
-  Object.assign(process.env, OFFLINE_SETTINGS, { MONGODB_URI: uri });
+  Object.assign(process.env, OFFLINE_SETTINGS, settings, { MONGODB_URI: uri });
+  return mongo;
+}
+
+export async function startTestApi() {
+  const mongo = await useThrowawayDb();
 
   const { default: mongoose } = await import("mongoose");
   const { connectDb } = await import("../db/mongoose");
