@@ -130,6 +130,12 @@ API's.
 embedding model's state and when prices last refreshed — the four things that
 are otherwise invisible from outside the process.
 
+### Backups
+
+`pnpm --filter @buildora/api backup` copies the database to
+`apps/api/backups/`. How to restore it, which keys to keep, and the recovery
+targets are in [docs/backup-and-restore.md](docs/backup-and-restore.md).
+
 ## Modules
 
 The nine modules from the product plan, plus the accounts and verification layer underneath
