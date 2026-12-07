@@ -393,6 +393,25 @@ const WALLS = [
   [20, 16, 20, 30, 0.42],
 ] as const;
 
+/**
+ * [catalogue id, x, z, quarter turns, width, depth, height], in the studio's feet.
+ * The turns say where the front faces on the plan: 0 down, 1 left, 2 up, -1 right.
+ */
+const FURNITURE = [
+  ["dining", 6, 3.5, 0, 5.5, 3, 2.5],
+  ["tv-unit", 19, 1.2, 0, 5, 1.4, 1.7],
+  ["rug", 19, 8.5, 0, 8, 5.5, 0.06],
+  ["coffee", 19, 9.8, 0, 3.6, 2, 1.35],
+  ["sofa", 19, 13.8, 2, 7, 3, 2.6],
+  ["plant", 1.5, 14.5, 0, 1.8, 1.8, 4.5],
+  ["counter", 38.6, 8, 1, 8, 2, 3],
+  ["fridge", 37, 1.8, 0, 2.5, 2.4, 6],
+  ["bed-king", 3.9, 24, -1, 6.6, 7, 2.3],
+  ["wardrobe", 15, 17.4, 0, 5, 2, 7],
+  ["bed-king", 36.1, 24, 1, 6.6, 7, 2.3],
+  ["desk", 22.5, 28.6, 2, 4, 2, 2.5],
+] as const;
+
 /** A two-floor drawing, saved both as the studio keeps it and as measured plans. */
 async function drawing(people: People, project: Types.ObjectId) {
   const floorNames = ["Ground floor", "First floor"];
@@ -430,6 +449,17 @@ async function drawing(people: People, project: Types.ObjectId) {
         opening("door", 4, 8, 3),
         opening("door", 4, 28, 3),
         opening("door", 5, 8, 4),
+        ...FURNITURE.map(([sub, x, z, turns, w, d, h], i) => ({
+          id: `f${level}-${i}`,
+          type: "furniture" as const,
+          sub,
+          x,
+          z,
+          rot: (turns * Math.PI) / 2,
+          w,
+          d,
+          h,
+        })),
       ],
       roomMeta: ROOMS.map(([room, left, top, right, bottom]) => ({
         c: [(left + right) / 2, (top + bottom) / 2],
