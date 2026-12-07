@@ -33,12 +33,16 @@ export async function raiseDispute(token: string, input: RaiseDisputeInput): Pro
 }
 
 /** GET /api/projects/:id/disputes — everything filed on one project. */
-export async function listProjectDisputes(token: string, projectId: string): Promise<Dispute[]> {
-  const res = await request<{ data: { disputes: Dispute[] } }>(
-    `/api/projects/${projectId}/disputes`,
+export async function listProjectDisputes(
+  token: string,
+  projectId: string,
+  page = 1
+): Promise<{ disputes: Dispute[]; hasMore: boolean }> {
+  const res = await request<{ data: { disputes: Dispute[]; hasMore: boolean } }>(
+    `/api/projects/${projectId}/disputes?page=${page}`,
     { headers: authed(token) }
   );
-  return res.data.disputes;
+  return res.data;
 }
 
 /** GET /api/disputes?status= — the supervisor's queue. */
@@ -82,13 +86,14 @@ export async function resolveDispute(
 
 export async function listChangeOrders(
   token: string,
-  buildContractId: string
-): Promise<ChangeOrder[]> {
-  const res = await request<{ data: { changeOrders: ChangeOrder[] } }>(
-    `/api/build/${buildContractId}/change-orders`,
+  buildContractId: string,
+  page = 1
+): Promise<{ changeOrders: ChangeOrder[]; hasMore: boolean }> {
+  const res = await request<{ data: { changeOrders: ChangeOrder[]; hasMore: boolean } }>(
+    `/api/build/${buildContractId}/change-orders?page=${page}`,
     { headers: authed(token) }
   );
-  return res.data.changeOrders;
+  return res.data;
 }
 
 export async function proposeChangeOrder(

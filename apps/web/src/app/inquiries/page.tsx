@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { InquiryStatus, UserRole, type Inquiry } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { listMyInquiries } from "@/lib/api";
 import { useSession } from "@/store/useSession";
 import { Navbar } from "@/components/landing/Navbar";
@@ -41,6 +42,7 @@ export default function InquiriesPage() {
 
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [mounted, setMounted] = useState(false);
@@ -54,7 +56,9 @@ export default function InquiriesPage() {
     }
     (async () => {
       try {
-        setInquiries(await listMyInquiries(token));
+        const result = await listMyInquiries(token);
+        setInquiries(result.inquiries);
+        setNextPage(result.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load your requests");
       } finally {
@@ -62,6 +66,12 @@ export default function InquiriesPage() {
       }
     })();
   }, [bootstrapped, mounted, user, token, router]);
+
+  async function loadMore(page: number) {
+    const result = await listMyInquiries(token!, page);
+    setInquiries((shown) => appendPage(shown, result.inquiries));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   const isLandOwner = user?.role === UserRole.LAND_OWNER;
 
@@ -159,6 +169,7 @@ export default function InquiriesPage() {
                 })}
               </ul>
             )}
+            <LoadMore nextPage={nextPage} onLoad={loadMore} />
           </div>
         </div>
       </main>

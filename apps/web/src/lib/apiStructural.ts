@@ -42,12 +42,14 @@ export async function getProjectEngagement(
 }
 
 /** GET /api/structural/mine — engagements the signed-in user is part of. */
-export async function listMyEngagements(token: string): Promise<StructuralEngagement[]> {
-  const res = await request<{ data: { engagements: StructuralEngagement[] } }>(
-    "/api/structural/mine",
-    { headers: authed(token) }
-  );
-  return res.data.engagements;
+export async function listMyEngagements(
+  token: string,
+  page = 1
+): Promise<{ engagements: StructuralEngagement[]; hasMore: boolean; releasedToMeBdt: number }> {
+  const res = await request<{
+    data: { engagements: StructuralEngagement[]; hasMore: boolean; releasedToMeBdt: number };
+  }>(`/api/structural/mine?page=${page}`, { headers: authed(token) });
+  return res.data;
 }
 
 /** POST /api/structural — the owner appoints a verified structural engineer. */

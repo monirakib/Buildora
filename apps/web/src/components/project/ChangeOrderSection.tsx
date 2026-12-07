@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { ChangeOrderStatus, type ChangeOrder } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import {
   decideChangeOrder,
   listChangeOrders,
@@ -59,10 +60,13 @@ export function ChangeOrderSection({
   });
 
   const [loadFailed, setLoadFailed] = useState(false);
+  const [nextPage, setNextPage] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setOrders(await listChangeOrders(token, buildContractId));
+      const result = await listChangeOrders(token, buildContractId);
+      setOrders(result.changeOrders);
+      setNextPage(result.hasMore ? 2 : null);
       setLoadFailed(false);
     } catch (err) {
       setOrders([]);
@@ -71,6 +75,12 @@ export function ChangeOrderSection({
       setLoading(false);
     }
   }, [token, buildContractId]);
+
+  async function loadMore(page: number) {
+    const result = await listChangeOrders(token, buildContractId, page);
+    setOrders((shown) => appendPage(shown, result.changeOrders));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   useEffect(() => {
     load();
@@ -199,6 +209,7 @@ export function ChangeOrderSection({
             );
           })}
         </ul>
+        <LoadMore nextPage={nextPage} onLoad={loadMore} />
 
         {isContractor && !drafting && (
           <button

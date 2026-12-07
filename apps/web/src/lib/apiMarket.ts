@@ -43,11 +43,15 @@ export interface ProductInput {
   isActive?: boolean;
 }
 
-export async function listMyProducts(token: string): Promise<Product[]> {
-  const res = await request<{ data: { products: Product[] } }>("/api/marketplace/products/mine", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.data.products;
+export async function listMyProducts(
+  token: string,
+  page = 1
+): Promise<{ products: Product[]; hasMore: boolean }> {
+  const res = await request<{ data: { products: Product[]; hasMore: boolean } }>(
+    `/api/marketplace/products/mine?page=${page}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return res.data;
 }
 
 export async function createProduct(token: string, input: ProductInput): Promise<Product> {

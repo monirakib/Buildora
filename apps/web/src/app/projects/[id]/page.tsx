@@ -179,7 +179,7 @@ export default function ProjectDetailPage() {
         // Only the owner can list proposals, and only while the brief is open.
         isClient && p.status === ProjectStatus.BRIEF_POSTED
           ? loadPart("proposals", listProjectProposals(token, params.id), failed)
-          : Promise.resolve([]),
+          : Promise.resolve(null),
       ]);
       setFailedParts(failed);
 
@@ -189,7 +189,7 @@ export default function ProjectDetailPage() {
       setTender(t);
       setBuild(b?.contract ?? null);
       setMilestones(b?.milestones ?? []);
-      setPendingProposals(proposals?.length ?? 0);
+      setPendingProposals(proposals?.pendingCount ?? 0);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load the project");

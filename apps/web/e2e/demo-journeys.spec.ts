@@ -187,6 +187,11 @@ test("the other signed-in screens load", async ({ browser }) => {
     await expect(owner, `${screen} bounced to the login page`).not.toHaveURL(/\/auth/);
   }
 
+  const supplier = await signIn(browser, "demo_supplier");
+  await supplier.goto("/marketplace/sell");
+  await supplier.waitForLoadState("networkidle");
+  await expect(supplier).toHaveURL("http://localhost:3100/marketplace/sell");
+
   // The studio's furniture library and 3D kit models.
   const architect = await signIn(browser, "demo_architect");
   await architect.goto(`${project}/studio`);
