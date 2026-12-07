@@ -6,6 +6,7 @@ import {
   DisputeScope,
   DisputeStatus,
   LIVE_DISPUTE_STATUSES,
+  MilestoneStatus,
   NotificationType,
   PaymentKind,
   UserRole,
@@ -18,6 +19,7 @@ import { Milestone } from "../models/Milestone";
 import { BuildContract } from "../models/BuildContract";
 import { Project } from "../models/Project";
 import { User } from "../models/User";
+import { heldBdt, ledgerProblem, updateLedger } from "../services/ledgerIntegrity";
 import { notify, notifyMany, preview } from "../services/notifications";
 
 /**
@@ -125,17 +127,11 @@ async function resolveTarget(
     const client = String(contract.client);
     const architect = String(contract.architect);
     if (callerId !== client && callerId !== architect) return null;
-    const deposited = contract.payments
-      .filter((p) => p.kind === PaymentKind.ESCROW_DEPOSIT)
-      .reduce((sum, p) => sum + p.amountBdt, 0);
-    const released = contract.payments
-      .filter((p) => p.kind === PaymentKind.ESCROW_RELEASE || p.kind === PaymentKind.REFUND)
-      .reduce((sum, p) => sum + p.amountBdt, 0);
     return {
       projectId: contract.project,
       against: callerId === client ? contract.architect : contract.client,
       label: "Design contract",
-      heldBdt: Math.max(deposited - released, 0),
+      heldBdt: heldBdt(contract.payments),
     };
   }
 
@@ -145,17 +141,11 @@ async function resolveTarget(
     const client = String(engagement.client);
     const engineer = String(engagement.engineer);
     if (callerId !== client && callerId !== engineer) return null;
-    const deposited = engagement.payments
-      .filter((p) => p.kind === PaymentKind.ESCROW_DEPOSIT)
-      .reduce((sum, p) => sum + p.amountBdt, 0);
-    const released = engagement.payments
-      .filter((p) => p.kind === PaymentKind.ESCROW_RELEASE || p.kind === PaymentKind.REFUND)
-      .reduce((sum, p) => sum + p.amountBdt, 0);
     return {
       projectId: engagement.project,
       against: callerId === client ? engagement.engineer : engagement.client,
       label: "Structural engagement",
-      heldBdt: Math.max(deposited - released, 0),
+      heldBdt: heldBdt(engagement.payments),
     };
   }
 
@@ -171,10 +161,17 @@ async function resolveTarget(
     projectId: contract.project,
     against: callerId === client ? contract.contractor : contract.client,
     label: `Milestone ${milestone.order}, ${milestone.title}`,
-    // A milestone's escrow is funded as a single tranche, so what's held is
-    // simply its own amount until it's released.
-    heldBdt: milestone.status === "RELEASED" ? 0 : milestone.amountBdt,
+    heldBdt: milestoneHeld(milestone),
   };
+}
+
+/**
+ * A milestone's escrow is funded as a single tranche, so what's held is its own
+ * amount from funding until release. Before funding there is nothing to move.
+ */
+function milestoneHeld(milestone: { status: MilestoneStatus; amountBdt: number }): number {
+  const empty = [MilestoneStatus.PENDING, MilestoneStatus.RELEASED];
+  return empty.includes(milestone.status) ? 0 : milestone.amountBdt;
 }
 
 const raiseSchema = z.object({
@@ -417,10 +414,17 @@ export async function resolveDispute(req: Request, res: Response) {
     release = held - asked;
   }
 
-  if (refund > 0 || release > 0) {
-    await applyLedger(doc, refund, release);
+  const movesMoney = refund > 0 || release > 0;
+  if (movesMoney) {
+    const problem = await frozenLedger(doc);
+    if (problem) {
+      const { status, ...error } = problem;
+      return res.status(status).json({ error });
+    }
   }
 
+  // The dispute is closed before any money is written: if two decisions arrive
+  // together, the second fails on this save and the ledger is written once.
   doc.status = DisputeStatus.RESOLVED;
   doc.resolution = resolution;
   doc.resolutionNote = note;
@@ -429,6 +433,8 @@ export async function resolveDispute(req: Request, res: Response) {
   doc.resolvedBy = req.auth!.sub as unknown as DisputeDoc["resolvedBy"];
   doc.resolvedAt = new Date();
   await doc.save();
+
+  if (movesMoney) await applyLedger(doc, refund, release);
 
   const money =
     refund > 0 && release > 0
@@ -457,26 +463,27 @@ export async function resolveDispute(req: Request, res: Response) {
 
 /** How much is still held against whatever this dispute is about, right now. */
 async function heldAmountFor(doc: HydratedDocument<DisputeDoc>): Promise<number> {
-  const net = (payments: { kind: PaymentKind; amountBdt: number }[]) => {
-    const inbound = payments
-      .filter((p) => p.kind === PaymentKind.ESCROW_DEPOSIT)
-      .reduce((s, p) => s + p.amountBdt, 0);
-    const outbound = payments
-      .filter((p) => p.kind === PaymentKind.ESCROW_RELEASE || p.kind === PaymentKind.REFUND)
-      .reduce((s, p) => s + p.amountBdt, 0);
-    return Math.max(inbound - outbound, 0);
-  };
-
   if (doc.scope === DisputeScope.DESIGN_CONTRACT) {
     const c = await Contract.findById(doc.target);
-    return c ? net(c.payments) : 0;
+    return c ? heldBdt(c.payments) : 0;
   }
   if (doc.scope === DisputeScope.STRUCTURAL) {
     const e = await StructuralEngagement.findById(doc.target);
-    return e ? net(e.payments) : 0;
+    return e ? heldBdt(e.payments) : 0;
   }
   const m = await Milestone.findById(doc.target);
-  return m && m.status !== "RELEASED" ? m.amountBdt : 0;
+  return m ? milestoneHeld(m) : 0;
+}
+
+/** Why money can't be written for this dispute, if its ledger fails its seal. */
+async function frozenLedger(doc: HydratedDocument<DisputeDoc>) {
+  const record =
+    doc.scope === DisputeScope.DESIGN_CONTRACT
+      ? await Contract.findById(doc.target)
+      : doc.scope === DisputeScope.STRUCTURAL
+        ? await StructuralEngagement.findById(doc.target)
+        : await BuildContract.findById((await Milestone.findById(doc.target))?.buildContract);
+  return record ? ledgerProblem(record, `${doc.scope} ${doc.target}`) : undefined;
 }
 
 /**
@@ -497,31 +504,44 @@ async function applyLedger(
     ...(release > 0 ? [{ kind: PaymentKind.ESCROW_RELEASE, amountBdt: release, at: now }] : []),
   ];
 
+  // Written through save() rather than findByIdAndUpdate, which would skip the
+  // hook that re-seals the ledger and leave it looking tampered with.
   if (doc.scope === DisputeScope.DESIGN_CONTRACT) {
-    await Contract.findByIdAndUpdate(doc.target, { $push: { payments: { $each: entries } } });
+    await updateLedger(
+      () => Contract.findById(doc.target),
+      (c) => c.payments.push(...entries)
+    );
     return;
   }
   if (doc.scope === DisputeScope.STRUCTURAL) {
-    await StructuralEngagement.findByIdAndUpdate(doc.target, {
-      $push: { payments: { $each: entries } },
-    });
+    await updateLedger(
+      () => StructuralEngagement.findById(doc.target),
+      (e) => e.payments.push(...entries)
+    );
     return;
   }
 
-  // A milestone's money lives on its build contract's ledger; the milestone
-  // itself only records that it is no longer awaiting a decision.
+  // A milestone's money lives on its build contract's ledger. The stage itself
+  // is either paid out, or, if all the money went back, unfunded again so that
+  // it can't be released a second time.
   const milestone = await Milestone.findById(doc.target);
   if (!milestone) return;
-  await BuildContract.findByIdAndUpdate(milestone.buildContract, {
-    $push: { payments: { $each: entries } },
-    ...(release > 0 ? { $inc: { releasedToContractorBdt: release } } : {}),
-  });
   if (release > 0) {
-    milestone.status = "RELEASED" as typeof milestone.status;
+    milestone.status = MilestoneStatus.RELEASED;
     milestone.releasedAt = now;
     milestone.releasedAmountBdt = release;
-    await milestone.save();
+  } else {
+    milestone.status = MilestoneStatus.PENDING;
   }
+  await milestone.save();
+
+  await updateLedger(
+    () => BuildContract.findById(milestone.buildContract),
+    (c) => {
+      c.payments.push(...entries);
+      c.releasedToContractorBdt += release;
+    }
+  );
 }
 
 /** GET /api/projects/:id/disputes — everything filed on one project. */

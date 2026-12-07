@@ -58,7 +58,8 @@ const changeOrderSchema = new Schema<ChangeOrderDoc>(
     decidedAt: { type: Date },
     milestone: { type: Schema.Types.ObjectId, ref: "Milestone" },
   },
-  { timestamps: true }
+  // A save based on an out-of-date copy is rejected instead of overwriting.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 /** One contract's variations, newest-first, on the build panel. */
