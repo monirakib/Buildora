@@ -651,7 +651,9 @@ export default function ProjectDetailPage() {
                       project={project}
                       token={token}
                       userId={user.id}
-                      canWrite={isOwner || isAssignedArchitect || isAssignedEngineer}
+                      canWrite={
+                        isOwner || isAssignedArchitect || isAssignedEngineer || isAssignedContractor
+                      }
                     />
                   </>
                 )}
