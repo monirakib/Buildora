@@ -34,6 +34,8 @@ export default function AvailabilityPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [form, setForm] = useState<Availability>(DEFAULT_AVAILABILITY);
   const [officeAddress, setOfficeAddress] = useState<string | undefined>();
@@ -47,7 +49,7 @@ export default function AvailabilityPage() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!user || !token) {
       router.replace("/auth");
       return;
@@ -63,7 +65,7 @@ export default function AvailabilityPage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load your hours"))
       .finally(() => setLoading(false));
-  }, [mounted, user, token, router]);
+  }, [bootstrapped, mounted, user, token, router]);
 
   /** Every edit clears the "Saved" flag so the button never lies. */
   function update(patch: Partial<Availability>) {

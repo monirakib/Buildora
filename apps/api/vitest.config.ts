@@ -1,13 +1,16 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Unit tests only — no database, no network, no server.
+ * Two kinds of test live here.
  *
- * Everything under src/services that this suite covers is pure: given the same
- * inputs it returns the same output. That is deliberate, and it is what makes
- * the tests worth having, because the logic they cover (a repricing sanity
- * band, a unit alias table, a similarity threshold, a coordinate order) is
- * exactly the kind that fails silently and correctly-looking.
+ * Unit tests (src/services, src/middleware): no database, no network. Given the
+ * same inputs they return the same output, which is what makes them worth
+ * having — the logic they cover (a repricing sanity band, a unit alias table, a
+ * similarity threshold, a coordinate order) fails silently and correctly-looking.
+ *
+ * Integration tests (src/test): the real API against a throwaway MongoDB on this
+ * machine (see src/test/harness.ts). They never touch Atlas or any outside
+ * service. The first run downloads MongoDB once.
  */
 export default defineConfig({
   test: {

@@ -34,6 +34,8 @@ export default function InspectionReportPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
   const user = useSession((s) => s.user);
 
   const [project, setProject] = useState<Project | null>(null);
@@ -59,13 +61,13 @@ export default function InspectionReportPage() {
   }, [token, params.id]);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!token || !user) {
       router.replace("/auth");
       return;
     }
     load();
-  }, [mounted, token, user, router, load]);
+  }, [bootstrapped, mounted, token, user, router, load]);
 
   if (!mounted || loading) {
     return <ListSkeleton rows={3} className="p-10" />;
