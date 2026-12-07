@@ -1,4 +1,4 @@
-import type { FloorPlan, FloorPlanInput, PlanCompliance } from "@buildora/shared";
+import type { DesignMaterials, FloorPlan, FloorPlanInput, PlanCompliance } from "@buildora/shared";
 import { request } from "./api";
 
 /** Small helper — every call in this module is authenticated. */
@@ -17,6 +17,17 @@ export interface FloorPlansResult {
 /** GET /api/projects/:id/floor-plans — all drawn floors, lowest level first. */
 export async function listFloorPlans(token: string, projectId: string): Promise<FloorPlansResult> {
   const res = await request<{ data: FloorPlansResult }>(`/api/projects/${projectId}/floor-plans`, {
+    headers: authed(token),
+  });
+  return res.data;
+}
+
+/** GET /api/projects/:id/materials — what the drawing needs, with matching listings. */
+export async function getDesignMaterials(
+  token: string,
+  projectId: string
+): Promise<DesignMaterials> {
+  const res = await request<{ data: DesignMaterials }>(`/api/projects/${projectId}/materials`, {
     headers: authed(token),
   });
   return res.data;
