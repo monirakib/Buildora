@@ -65,6 +65,7 @@ const account = (username: string, name: string, role: UserRole) =>
 const owner = await account("demo_owner", "Rahim Uddin", UserRole.LAND_OWNER);
 const architect = await account("demo_architect", "Nadia Karim", UserRole.ARCHITECT);
 await account("demo_contractor", "Karim Builders", UserRole.CONTRACTOR);
+await account("demo_admin", "Platform Supervisor", UserRole.ADMIN);
 const supplier = await account("demo_supplier", "Dhaka Materials", UserRole.SUPPLIER);
 
 await Product.create({

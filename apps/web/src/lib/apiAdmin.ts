@@ -4,6 +4,7 @@ import type {
   Broadcast,
   BroadcastAudience,
   MarketOrder,
+  MonitoringReport,
   NotificationType,
   OrderStatus,
   Paginated,
@@ -18,6 +19,14 @@ import { API_BASE_URL, request } from "./api";
 
 // Every admin endpoint requires the admin's JWT.
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** GET /api/admin/monitoring — slow requests and queries since the API started. */
+export async function getMonitoring(token: string): Promise<MonitoringReport> {
+  const res = await request<{ data: MonitoringReport }>("/api/admin/monitoring", {
+    headers: auth(token),
+  });
+  return res.data;
+}
 
 /** GET /api/admin/overview — all dashboard numbers in one call. */
 export async function getAdminOverview(token: string): Promise<AdminOverview> {
