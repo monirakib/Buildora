@@ -1,4 +1,6 @@
 import type {
+  DesignComment,
+  DesignCommentInput,
   FurnitureChoices,
   StudioDesign,
   StudioLoadResult,
@@ -139,4 +141,35 @@ export async function chooseFurniture(
     { method: "POST", headers: authed(), body: JSON.stringify({ rooms, catalog }) }
   );
   return res.data;
+}
+
+const commentsPath = (projectId: string) => `/api/projects/${projectId}/studio/comments`;
+
+/** GET /api/projects/:id/studio/comments — oldest first. */
+export async function listDesignComments(projectId: string): Promise<DesignComment[]> {
+  const res = await request<{ data: { comments: DesignComment[] } }>(commentsPath(projectId), {
+    headers: authed(),
+  });
+  return res.data.comments;
+}
+
+export async function addDesignComment(projectId: string, input: DesignCommentInput) {
+  await request(commentsPath(projectId), {
+    method: "POST",
+    headers: authed(),
+    body: JSON.stringify(input),
+  });
+}
+
+/** Marks a comment done, or reopens it. */
+export async function resolveDesignComment(projectId: string, id: string, resolved: boolean) {
+  await request(`${commentsPath(projectId)}/${id}`, {
+    method: "PATCH",
+    headers: authed(),
+    body: JSON.stringify({ resolved }),
+  });
+}
+
+export async function deleteDesignComment(projectId: string, id: string) {
+  await request(`${commentsPath(projectId)}/${id}`, { method: "DELETE", headers: authed() });
 }
