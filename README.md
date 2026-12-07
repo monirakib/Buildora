@@ -69,7 +69,7 @@ say so rather than failing. `apps/api/.env.example` documents each variable.
 | `pnpm dev`       | Run all apps in dev mode (Turborepo)        |
 | `pnpm build`     | Production build of all packages            |
 | `pnpm typecheck` | TypeScript checks across the workspace      |
-| `pnpm test`      | Unit tests (Vitest, no database or network) |
+| `pnpm test`      | Unit and API integration tests (Vitest)     |
 | `pnpm format`    | Prettier over the whole repo                |
 
 The test suite covers the pure logic that fails silently rather than loudly —
@@ -77,7 +77,26 @@ the repricing sanity band and unit-alias table, the retrieval similarity
 threshold, the weekly price-sheet CSV parser (quoted commas, Excel's BOM, CRLF),
 OpenRouteService's longitude-first coordinate order, the Open-Meteo
 forecast/archive cutoff, the meeting-slot rules, and the notification-preference
-read. All of it runs offline in about a second.
+read.
+
+The integration tests in `apps/api/src/test` run the real API against a
+temporary MongoDB on your machine: one user can't reach another's records, a
+payment notification can't be replayed, and the NID reader only fetches your own
+uploads. The first run downloads MongoDB once (about 800 MB on Windows). Atlas
+is never touched.
+
+### Browser tests and the demo
+
+```bash
+pnpm --filter ./apps/web e2e                          # run everything
+pnpm --filter ./apps/web e2e demo-journeys --headed   # watch the demo journeys
+```
+
+Needs Google Chrome; nothing has to be running first. It starts its own copy of
+the app (web on 3100, API on 4100) with a temporary database and demo accounts
+(`apps/api/src/test/demo-server.ts`), so every run starts from the same data.
+It leaves a build in `apps/web/.next` pointing at port 4100, so run `pnpm build`
+again before `pnpm start`.
 
 ## Deployment
 
