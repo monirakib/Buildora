@@ -128,7 +128,17 @@ export function ProposalsSection({
 
   return (
     <section>
-      <h2 className="display-title text-2xl">{isOwner ? "Proposals" : "Your proposal"}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="display-title text-2xl">{isOwner ? "Proposals" : "Your proposal"}</h2>
+        {/* Until someone is hired, the owner can go and approach architects
+            directly instead of only waiting for pitches. Same destination as
+            the navbar's "Find an architect". */}
+        {isOwner && !proposals.some((p) => p.status === ProposalStatus.ACCEPTED) && (
+          <Link href="/architects" className="rounded-full btn-primary px-5 py-2 text-sm">
+            Find an architect
+          </Link>
+        )}
+      </div>
 
       {error && <p className="mt-3 alert alert-danger">{error}</p>}
 
