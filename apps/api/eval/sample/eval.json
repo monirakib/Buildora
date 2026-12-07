@@ -1,0 +1,41 @@
+{
+  "documents": [
+    {
+      "file": "building-rules.md",
+      "title": "Sample Building Rules",
+      "effectiveDate": "2016-01-01"
+    },
+    { "file": "amendment.md", "title": "Sample Amendment", "effectiveDate": "2025-01-01" },
+    { "file": "fire-safety.md", "title": "Sample Fire Safety Notes", "effectiveDate": "2020-06-01" }
+  ],
+  "questions": [
+    {
+      "question": "How far from the road must the front of my house be?",
+      "expect": "2(\\.0)?\\s?m",
+      "conflict": true
+    },
+    { "question": "How much of my plot can the building cover?", "expect": "62" },
+    { "question": "What floor area ratio do I get on a 9 metre road?", "expect": "4\\.25" },
+    {
+      "question": "How many car parking spaces does a 160 square metre flat need?",
+      "expect": "parking space|one (car )?(parking )?space"
+    },
+    {
+      "question": "Is a lift required in an eight storey building?",
+      "expect": "lift is compulsory|compulsory|required"
+    },
+    { "question": "Do I have to collect rainwater?", "expect": "rainwater" },
+    { "question": "How many staircases does a twelve storey building need?", "expect": "two" },
+    { "question": "Where do fire extinguishers go?", "expect": "stairs" },
+    { "question": "Which way should escape doors open?", "expect": "outward" },
+    {
+      "question": "রাস্তা থেকে বাড়ি কত দূরে রাখতে হবে?",
+      "expect": "setback|2(\\.0)?\\s?m|২",
+      "conflict": true
+    },
+    { "question": "What is a good recipe for chicken biryani?", "unanswerable": true },
+    { "question": "Who won the last cricket world cup?", "unanswerable": true },
+    { "question": "What is the income tax rate on a salary?", "unanswerable": true },
+    { "question": "How much does a bag of cement cost today?", "unanswerable": true }
+  ]
+}
