@@ -15,6 +15,7 @@ import { MarketOrder } from "../models/MarketOrder";
 import { Product } from "../models/Product";
 import { notify } from "../services/notifications";
 import { placeOrderFor } from "../services/orders";
+import { paging, toPage } from "../utils/paging";
 
 /* ---------- Shapes sent to the client ---------- */
 
@@ -279,15 +280,19 @@ export async function createOrder(req: Request, res: Response) {
  */
 export async function listOrders(req: Request, res: Response) {
   const isBuyer = req.auth!.role === UserRole.LAND_OWNER;
-  const docs = await MarketOrder.find(
+  const { skip, limit, pageSize } = paging(req);
+  const found = await MarketOrder.find(
     isBuyer ? { buyer: req.auth!.sub } : { seller: req.auth!.sub }
   )
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate([
       { path: "buyer", select: "name phone" },
       { path: "seller", select: "name profile.company" },
     ]);
-  return res.json({ data: { orders: docs.map(toOrder) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { orders: docs.map(toOrder), hasMore } });
 }
 
 // Fulfilment moves are seller-only; buyers can cancel while still PLACED.

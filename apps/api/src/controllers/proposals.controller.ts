@@ -16,6 +16,7 @@ import { Project } from "../models/Project";
 import { Proposal, type ProposalDoc } from "../models/Proposal";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
+import { paging, toPage } from "../utils/paging";
 import { findProjectOr404 } from "./projects.controller";
 
 const createProposalSchema = z.object({
@@ -157,10 +158,14 @@ export async function listProjectProposals(req: Request, res: Response) {
 
 /** GET /api/proposals/mine — an architect's proposals across all briefs. */
 export async function listMyProposals(req: Request, res: Response) {
-  const docs = await Proposal.find({ architect: req.auth!.sub })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Proposal.find({ architect: req.auth!.sub })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withRefs);
-  return res.json({ data: { proposals: docs.map(toProposalDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { proposals: docs.map(toProposalDto), hasMore } });
 }
 
 /** Loads a proposal by id or answers 404; returns null after replying. */
