@@ -105,7 +105,8 @@ const contractSchema = new Schema<ContractDoc>(
     commissionBdt: { type: Number, min: 0 },
     releasedToArchitectBdt: { type: Number, min: 0 },
   },
-  { timestamps: true }
+  // A save based on an out-of-date copy is rejected instead of overwriting.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 /** The design-contract ledger: concept fee, escrow, and what left it. */

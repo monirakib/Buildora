@@ -25,7 +25,9 @@
     "seal:ledger": "tsx src/scripts/seal-ledger.ts",
     "ensure:indexes": "tsx src/scripts/ensure-indexes.ts",
     "report:indexes": "tsx src/scripts/report-indexes.ts",
-    "prune:indexes": "tsx src/scripts/prune-indexes.ts"
+    "prune:indexes": "tsx src/scripts/prune-indexes.ts",
+    "backup": "tsx src/scripts/backup.ts",
+    "restore": "tsx src/scripts/restore.ts"
   },
   "dependencies": {
     "@buildora/shared": "workspace:*",

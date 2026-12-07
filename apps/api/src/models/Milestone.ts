@@ -119,7 +119,8 @@ const milestoneSchema = new Schema<MilestoneDoc>(
     releasedAmountBdt: { type: Number, min: 0 },
     inspections: { type: [inspectionSchema], default: [] },
   },
-  { timestamps: true }
+  // A save based on an out-of-date copy is rejected instead of overwriting.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 /** The schedule always reads in build order, and positions can't collide. */

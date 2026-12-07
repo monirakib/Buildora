@@ -62,11 +62,16 @@ export async function createProject(token: string, input: BriefInput): Promise<P
 }
 
 /** GET /api/projects/mine — own projects (owner) or assigned projects (professional). */
-export async function listMyProjects(token: string): Promise<Project[]> {
-  const res = await request<{ data: { projects: Project[] } }>("/api/projects/mine", {
-    headers: authed(token),
-  });
-  return res.data.projects;
+export async function listMyProjects(
+  token: string,
+  page = 1,
+  pageSize = 20
+): Promise<{ projects: Project[]; hasMore: boolean }> {
+  const res = await request<{ data: { projects: Project[]; hasMore: boolean } }>(
+    `/api/projects/mine?page=${page}&pageSize=${pageSize}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 /** GET /api/projects/briefs — open briefs for professionals to browse. */
@@ -152,12 +157,15 @@ export async function createProposal(
 }
 
 /** GET /api/projects/:id/proposals — all proposals (owner) or own (architect). */
-export async function listProjectProposals(token: string, projectId: string): Promise<Proposal[]> {
-  const res = await request<{ data: { proposals: Proposal[] } }>(
-    `/api/projects/${projectId}/proposals`,
-    { headers: authed(token) }
-  );
-  return res.data.proposals;
+export async function listProjectProposals(
+  token: string,
+  projectId: string,
+  page = 1
+): Promise<{ proposals: Proposal[]; hasMore: boolean; pendingCount: number }> {
+  const res = await request<{
+    data: { proposals: Proposal[]; hasMore: boolean; pendingCount: number };
+  }>(`/api/projects/${projectId}/proposals?page=${page}`, { headers: authed(token) });
+  return res.data;
 }
 
 /** GET /api/proposals/mine — the architect's proposals across all briefs. */
@@ -301,13 +309,14 @@ export async function advanceEcpsApplication(
 /** GET /api/projects/:id/documents — the archive, newest first. */
 export async function listProjectDocuments(
   token: string,
-  projectId: string
-): Promise<ProjectDocument[]> {
-  const res = await request<{ data: { documents: ProjectDocument[] } }>(
-    `/api/projects/${projectId}/documents`,
+  projectId: string,
+  page = 1
+): Promise<{ documents: ProjectDocument[]; hasMore: boolean }> {
+  const res = await request<{ data: { documents: ProjectDocument[]; hasMore: boolean } }>(
+    `/api/projects/${projectId}/documents?page=${page}`,
     { headers: authed(token) }
   );
-  return res.data.documents;
+  return res.data;
 }
 
 /** POST /api/projects/:id/documents — file an uploaded image or external link. */

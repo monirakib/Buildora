@@ -77,14 +77,19 @@ const paymentSessionSchema = new Schema<PaymentSessionDoc>(
  * idempotency latch that stops one payment being credited twice — clearing it
  * in the database would let a settled session be replayed.
  */
-protectLedger(paymentSessionSchema, (doc) => ({
-  tranId: doc.tranId,
-  purpose: doc.purpose,
-  refId: String(doc.refId),
-  amountBdt: doc.amountBdt,
-  status: doc.status,
-  appliedAt: doc.appliedAt,
-  valId: doc.valId,
-}));
+/** The fields of a payment session that get signed. */
+export function sessionLedgerFields(doc: Record<string, unknown>) {
+  return {
+    tranId: doc.tranId,
+    purpose: doc.purpose,
+    refId: String(doc.refId),
+    amountBdt: doc.amountBdt,
+    status: doc.status,
+    appliedAt: doc.appliedAt,
+    valId: doc.valId,
+  };
+}
+
+protectLedger(paymentSessionSchema, sessionLedgerFields);
 
 export const PaymentSession = model<PaymentSessionDoc>("PaymentSession", paymentSessionSchema);

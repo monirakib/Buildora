@@ -11,6 +11,7 @@ import { listMyBids, listOpenTenders, type BoardTender, type MyBid } from "@/lib
 import { useSession } from "@/store/useSession";
 import { surfaceClass } from "@/components/ui/surface";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 
 const cardClass = `${surfaceClass} p-5 sm:p-6`;
 
@@ -45,6 +46,8 @@ export default function TendersPage() {
 
   const [tenders, setTenders] = useState<BoardTender[]>([]);
   const [myBids, setMyBids] = useState<MyBid[]>([]);
+  const [nextTenders, setNextTenders] = useState<number | null>(null);
+  const [nextBids, setNextBids] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,8 +64,10 @@ export default function TendersPage() {
     (async () => {
       try {
         const [open, mine] = await Promise.all([listOpenTenders(token), listMyBids(token)]);
-        setTenders(open);
-        setMyBids(mine);
+        setTenders(open.tenders);
+        setNextTenders(open.hasMore ? 2 : null);
+        setMyBids(mine.bids);
+        setNextBids(mine.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load tenders");
       } finally {
@@ -70,6 +75,20 @@ export default function TendersPage() {
       }
     })();
   }, [bootstrapped, token, user, router]);
+
+  async function moreTenders(page: number) {
+    if (!token) return;
+    const result = await listOpenTenders(token, page);
+    setTenders((shown) => appendPage(shown, result.tenders));
+    setNextTenders(result.hasMore ? page + 1 : null);
+  }
+
+  async function moreBids(page: number) {
+    if (!token) return;
+    const result = await listMyBids(token, page);
+    setMyBids((shown) => appendPage(shown, result.bids));
+    setNextBids(result.hasMore ? page + 1 : null);
+  }
 
   return (
     <div className="min-h-screen">
@@ -139,6 +158,7 @@ export default function TendersPage() {
               ))}
             </ul>
           )}
+          <LoadMore nextPage={nextTenders} onLoad={moreTenders} />
         </section>
 
         <section className="mt-10">
@@ -178,6 +198,7 @@ export default function TendersPage() {
               ))}
             </ul>
           )}
+          <LoadMore nextPage={nextBids} onLoad={moreBids} />
         </section>
       </main>
     </div>

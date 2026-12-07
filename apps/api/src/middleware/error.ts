@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
+import mongoose from "mongoose";
 import { env } from "../config/env";
 
 export function notFoundHandler(_req: Request, res: Response) {
@@ -29,6 +30,18 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       error: {
         code: "NID_ALREADY_REGISTERED",
         message: "Another Buildora account is already registered with this NID.",
+      },
+    });
+  }
+
+  // The same request arrived twice at once and this is the one that lost: a
+  // unique index refused the second record, or the record had already been
+  // changed by the first (Mongoose's VersionError). Nothing was written.
+  if (index !== undefined || err instanceof mongoose.Error.VersionError) {
+    return res.status(409).json({
+      error: {
+        code: "ALREADY_SUBMITTED",
+        message: "This was already submitted. Refresh the page to see the latest.",
       },
     });
   }

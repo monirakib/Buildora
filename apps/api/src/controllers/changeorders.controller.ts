@@ -11,8 +11,10 @@ import {
 import { ChangeOrder, type ChangeOrderDoc } from "../models/ChangeOrder";
 import { BuildContract } from "../models/BuildContract";
 import { Milestone } from "../models/Milestone";
+import { updateLedger } from "../services/ledgerIntegrity";
 import { notify, preview } from "../services/notifications";
 import { refId } from "../utils/refId";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Variations to a live construction contract.
@@ -142,10 +144,14 @@ export async function listChangeOrders(req: Request, res: Response) {
     return res.status(404).json({ error: { message: "Build contract not found" } });
   }
 
-  const docs = await ChangeOrder.find({ buildContract: contract._id })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await ChangeOrder.find({ buildContract: contract._id })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(raiserRef);
-  return res.json({ data: { changeOrders: docs.map(toDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { changeOrders: docs.map(toDto), hasMore } });
 }
 
 const decideSchema = z.object({
@@ -203,8 +209,20 @@ export async function decideChangeOrder(req: Request, res: Response) {
   }
 
   // ---- Approved ----
-  contract.contractSumBdt += doc.amountDeltaBdt;
-  contract.timelineWeeks = Math.max(contract.timelineWeeks + doc.timelineDeltaWeeks, 1);
+  // The variation is marked approved first. If two approvals arrive together,
+  // the second one fails on this save, before the contract sum moves.
+  doc.status = ChangeOrderStatus.APPROVED;
+  doc.decisionNote = parsed.data.note;
+  doc.decidedAt = new Date();
+  await doc.save();
+
+  const updated = await updateLedger(
+    () => BuildContract.findById(contract._id),
+    (fresh) => {
+      fresh.contractSumBdt += doc.amountDeltaBdt;
+      fresh.timelineWeeks = Math.max(fresh.timelineWeeks + doc.timelineDeltaWeeks, 1);
+    }
+  );
 
   // Chargeable work gets its own tranche at the end of the schedule. Its
   // percentage is expressed against the *new* contract sum so the schedule's
@@ -218,26 +236,21 @@ export async function decideChangeOrder(req: Request, res: Response) {
       title: `Variation, ${doc.title}`,
       description: doc.description,
       amountPct:
-        contract.contractSumBdt > 0
-          ? Math.round((doc.amountDeltaBdt / contract.contractSumBdt) * 1000) / 10
+        updated.contractSumBdt > 0
+          ? Math.round((doc.amountDeltaBdt / updated.contractSumBdt) * 1000) / 10
           : 0,
       amountBdt: doc.amountDeltaBdt,
       status: MilestoneStatus.PENDING,
     });
     doc.milestone = milestone._id;
+    await doc.save();
   }
-
-  await contract.save();
-  doc.status = ChangeOrderStatus.APPROVED;
-  doc.decisionNote = parsed.data.note;
-  doc.decidedAt = new Date();
-  await doc.save();
 
   const sign = doc.amountDeltaBdt >= 0 ? "+" : "−";
   notify(refId(doc.raisedBy), {
     type: NotificationType.CONTRACT,
     title: "Variation approved",
-    body: `${doc.title}, contract sum is now ৳${contract.contractSumBdt.toLocaleString("en-BD")} (${sign}৳${Math.abs(doc.amountDeltaBdt).toLocaleString("en-BD")}).`,
+    body: `${doc.title}, contract sum is now ৳${updated.contractSumBdt.toLocaleString("en-BD")} (${sign}৳${Math.abs(doc.amountDeltaBdt).toLocaleString("en-BD")}).`,
     link: `/projects/${refId(doc.project)}?tab=contractor`,
     actorId: req.auth!.sub,
   });

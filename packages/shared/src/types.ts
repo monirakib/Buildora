@@ -1350,6 +1350,28 @@ export interface DayPoint {
  * request. All numbers come from live MongoDB aggregations — nothing cached
  * or hardcoded.
  */
+/** One slow request or database query. */
+export interface SlowEntry {
+  what: string;
+  ms: number;
+  at: string;
+}
+
+/** GET /api/admin/monitoring: how the API has behaved since it started. */
+export interface MonitoringReport {
+  since: string;
+  slowRequestMs: number;
+  slowQueryMs: number;
+  totals: {
+    requests: number;
+    serverErrors: number;
+    slowRequests: number;
+    slowQueries: number;
+  };
+  slowRequests: SlowEntry[];
+  slowQueries: SlowEntry[];
+}
+
 export interface AdminOverview {
   totals: {
     users: number;

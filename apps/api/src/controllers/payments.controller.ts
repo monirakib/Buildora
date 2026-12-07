@@ -168,6 +168,19 @@ async function describe(
 // ---------------------------------------------------------------------------
 
 /**
+ * The gateway took the money but there was nothing left to pay, for example the
+ * same fee paid from two browser tabs. Recorded so that it can be refunded
+ * rather than silently disappearing.
+ */
+async function flagForRefund(session: HydratedDocument<PaymentSessionDoc>): Promise<void> {
+  console.error(`[payments] ${session.tranId} was paid but nothing was owed, refund needed`);
+  await PaymentSession.updateOne(
+    { _id: session._id },
+    { failReason: "Paid but nothing was owed, refund needed" }
+  );
+}
+
+/**
  * Applies a confirmed payment to whatever it was for. Runs at most once per
  * session — the `appliedAt` guard is set before the work, so a second callback
  * arriving mid-flight finds it already claimed.
@@ -183,6 +196,8 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
     { returnDocument: "after" }
   );
   if (!claimed) return; // Another callback already settled this one.
+  // findOneAndUpdate skips the save hook, so save once to re-seal the record.
+  await claimed.save();
 
   const ledgerEntry = {
     amountBdt: session.amountBdt,
@@ -194,7 +209,9 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
   switch (session.purpose) {
     case PaymentPurpose.CONTRACT_CONCEPT_FEE: {
       const contract = await Contract.findById(session.refId);
-      if (!contract || contract.status !== ContractStatus.AWAITING_CONCEPT_FEE) return;
+      if (!contract || contract.status !== ContractStatus.AWAITING_CONCEPT_FEE) {
+        return flagForRefund(session);
+      }
       contract.payments.push({ kind: PaymentKind.CONCEPT_FEE, ...ledgerEntry });
       contract.status = ContractStatus.CONCEPT_IN_PROGRESS;
       await contract.save();
@@ -209,7 +226,9 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
 
     case PaymentPurpose.CONTRACT_ESCROW: {
       const contract = await Contract.findById(session.refId);
-      if (!contract || contract.status !== ContractStatus.AWAITING_ESCROW) return;
+      if (!contract || contract.status !== ContractStatus.AWAITING_ESCROW) {
+        return flagForRefund(session);
+      }
       contract.payments.push({ kind: PaymentKind.ESCROW_DEPOSIT, ...ledgerEntry });
       contract.status = ContractStatus.DESIGN_IN_PROGRESS;
       await contract.save();
@@ -224,7 +243,9 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
 
     case PaymentPurpose.STRUCTURAL_ESCROW: {
       const engagement = await StructuralEngagement.findById(session.refId);
-      if (!engagement || engagement.status !== StructuralStatus.AWAITING_ESCROW) return;
+      if (!engagement || engagement.status !== StructuralStatus.AWAITING_ESCROW) {
+        return flagForRefund(session);
+      }
       engagement.payments.push({ kind: PaymentKind.ESCROW_DEPOSIT, ...ledgerEntry });
       engagement.status = StructuralStatus.DRAWINGS_IN_PROGRESS;
       await engagement.save();
@@ -239,9 +260,11 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
 
     case PaymentPurpose.MILESTONE_ESCROW: {
       const milestone = await Milestone.findById(session.refId);
-      if (!milestone || milestone.status !== MilestoneStatus.PENDING) return;
+      if (!milestone || milestone.status !== MilestoneStatus.PENDING) {
+        return flagForRefund(session);
+      }
       const contract = await BuildContract.findById(milestone.buildContract);
-      if (!contract) return;
+      if (!contract) return flagForRefund(session);
       // Same helper the manual form uses, so both paths write one ledger entry
       // and one status change rather than two versions of the same rule.
       await applyMilestoneFunding(contract, milestone, ledgerEntry.method, ledgerEntry.reference);
@@ -250,7 +273,7 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
 
     case PaymentPurpose.MARKET_ORDER: {
       const order = await MarketOrder.findById(session.refId);
-      if (!order || order.paidAt) return;
+      if (!order || order.paidAt) return flagForRefund(session);
       order.paidAt = new Date();
       order.paymentRef = session.bankTranId ?? session.tranId;
       await order.save();

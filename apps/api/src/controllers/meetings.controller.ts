@@ -24,6 +24,7 @@ import { BLOCKING_STATUSES, Meeting, type MeetingDoc } from "../models/Meeting";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
 import { generateSlotDays, isSlotAvailable } from "../services/slots";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Meeting scheduling.
@@ -459,11 +460,32 @@ export async function bookMeeting(req: Request, res: Response) {
 /** GET /api/meetings — every meeting the signed-in user is part of. */
 export async function listMyMeetings(req: Request, res: Response) {
   const userId = req.auth!.sub;
-  const docs = await Meeting.find({ $or: [{ landOwner: userId }, { architect: userId }] })
-    .sort({ startAt: 1 })
-    .populate(withParticipants);
+  const mine = { $or: [{ landOwner: userId }, { architect: userId }] };
+  const now = new Date();
+  const { skip, limit, pageSize } = paging(req);
 
-  return res.json({ data: { meetings: docs.map(toMeetingDto) } });
+  // Page 1 carries every meeting still to come, soonest first. Finished and
+  // cancelled ones follow, newest first, a page at a time.
+  const upcoming =
+    skip === 0
+      ? await Meeting.find({
+          ...mine,
+          endAt: { $gte: now },
+          status: { $ne: MeetingStatus.CANCELLED },
+        })
+          .sort({ startAt: 1 })
+          .populate(withParticipants)
+      : [];
+  const found = await Meeting.find({
+    $and: [mine, { $or: [{ endAt: { $lt: now } }, { status: MeetingStatus.CANCELLED }] }],
+  })
+    .sort({ startAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .populate(withParticipants);
+  const { docs, hasMore } = toPage(found, pageSize);
+
+  return res.json({ data: { meetings: [...upcoming, ...docs].map(toMeetingDto), hasMore } });
 }
 
 // ---------------------------------------------------------------------------

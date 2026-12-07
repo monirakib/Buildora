@@ -16,6 +16,8 @@ import { getProjectBuild } from "@/lib/apiBuild";
 import { useSession } from "@/store/useSession";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 /**
  * The printable inspection report.
@@ -42,6 +44,7 @@ export default function InspectionReportPage() {
   const [contract, setContract] = useState<BuildContract | null>(null);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -50,11 +53,17 @@ export default function InspectionReportPage() {
     try {
       const [p, build] = await Promise.all([
         getProject(token, params.id),
-        getProjectBuild(token, params.id).catch(() => null),
+        getProjectBuild(token, params.id).catch((err) => {
+          if (isNotVisible(err)) return null;
+          throw err; // a report missing its schedule must not print as complete
+        }),
       ]);
+      setLoadFailed(false);
       setProject(p);
       setContract(build?.contract ?? null);
       setMilestones(build?.milestones ?? []);
+    } catch (err) {
+      setLoadFailed(!isNotVisible(err));
     } finally {
       setLoading(false);
     }
@@ -71,6 +80,13 @@ export default function InspectionReportPage() {
 
   if (!mounted || loading) {
     return <ListSkeleton rows={3} className="p-10" />;
+  }
+  if (loadFailed) {
+    return (
+      <div className="p-10">
+        <LoadError message="Couldn't load this report." onRetry={() => void load()} />
+      </div>
+    );
   }
   if (!project) {
     return <p className="p-10 text-center text-sm text-stone-500">Project not found.</p>;

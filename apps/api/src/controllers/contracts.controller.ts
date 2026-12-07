@@ -17,8 +17,10 @@ import { Contract, type ContractDoc } from "../models/Contract";
 import { Project } from "../models/Project";
 import { Proposal } from "../models/Proposal";
 import { hasLiveDispute } from "./disputes.controller";
+import { heldBdt } from "../services/ledgerIntegrity";
 import { notify } from "../services/notifications";
 import { findProjectOr404 } from "./projects.controller";
+import { paging, toPage } from "../utils/paging";
 
 // Sandbox payment form: the payer picks a channel and types the transaction
 // reference they "paid" with. A real bKash/Nagad integration would replace this.
@@ -163,12 +165,16 @@ export async function getProjectContract(req: Request, res: Response) {
 
 /** GET /api/contracts/mine — contracts where the caller is client or architect. */
 export async function listMyContracts(req: Request, res: Response) {
-  const docs = await Contract.find({
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Contract.find({
     $or: [{ client: req.auth!.sub }, { architect: req.auth!.sub }],
   })
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withRefs);
-  return res.json({ data: { contracts: docs.map(toContractDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { contracts: docs.map(toContractDto), hasMore } });
 }
 
 /**
@@ -397,6 +403,11 @@ export async function decideDeliverable(req: Request, res: Response) {
           code: "DISPUTE_OPEN",
           message: "This contract's escrow is frozen while the dispute on it is being reviewed",
         },
+      });
+    } else if (heldBdt(doc.payments) < doc.designFeeBdt) {
+      // A dispute may already have refunded this money. It can't be paid twice.
+      return res.status(409).json({
+        error: { message: "The design fee is no longer in escrow, so it can't be released" },
       });
     } else {
       // Design approved: split the escrowed design fee between the platform

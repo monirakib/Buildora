@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { isValidObjectId, type HydratedDocument } from "mongoose";
+import { isValidObjectId, Types, type HydratedDocument } from "mongoose";
 import { z } from "zod";
 import {
   ContractStatus,
@@ -25,7 +25,9 @@ import {
 } from "../models/StructuralEngagement";
 import { User } from "../models/User";
 import { hasLiveDispute } from "./disputes.controller";
+import { heldBdt } from "../services/ledgerIntegrity";
 import { notify, preview } from "../services/notifications";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Structural engineering engagements.
@@ -307,14 +309,37 @@ export async function getForProject(req: Request, res: Response) {
 /** GET /api/structural/mine — engagements the signed-in user is part of. */
 export async function listMyEngagements(req: Request, res: Response) {
   const me = req.auth!.sub;
-  const docs = await StructuralEngagement.find({ $or: [{ client: me }, { engineer: me }] })
-    .sort({ createdAt: -1 })
+  const mine = { $or: [{ client: me }, { engineer: me }] };
+  const open = [StructuralStatus.AWAITING_ESCROW, StructuralStatus.DRAWINGS_IN_PROGRESS];
+  const { skip, limit, pageSize } = paging(req);
+
+  // Page 1 carries every job still open, so none can hide behind "Load more".
+  // Finished and cancelled ones follow a page at a time.
+  const live =
+    skip === 0
+      ? await StructuralEngagement.find({ ...mine, status: { $in: open } })
+          .sort({ createdAt: -1 })
+          .populate(withRefs)
+      : [];
+  const found = await StructuralEngagement.find({ ...mine, status: { $nin: open } })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withRefs);
+  const { docs, hasMore } = toPage(found, pageSize);
 
   const engagements = await Promise.all(
-    docs.map(async (doc) => toEngagementDto(doc, await architectRefOf(doc)))
+    [...live, ...docs].map(async (doc) => toEngagementDto(doc, await architectRefOf(doc)))
   );
-  return res.json({ data: { engagements } });
+
+  // Money received as engineer, added up by the database over every job. The
+  // caller can't total it from one page. (aggregate needs a real ObjectId.)
+  const [sum] = await StructuralEngagement.aggregate<{ total: number }>([
+    { $match: { engineer: new Types.ObjectId(me) } },
+    { $group: { _id: null, total: { $sum: "$releasedToEngineerBdt" } } },
+  ]);
+
+  return res.json({ data: { engagements, hasMore, releasedToMeBdt: sum?.total ?? 0 } });
 }
 
 // ---------------------------------------------------------------------------
@@ -508,6 +533,12 @@ export async function reviewDrawings(req: Request, res: Response) {
       },
     });
   }
+  // A dispute may already have refunded this money. It can't be paid twice.
+  if (heldBdt(doc.payments) < doc.feeBdt) {
+    return res.status(409).json({
+      error: { message: "The fee is no longer in escrow, so it can't be released" },
+    });
+  }
 
   // Approved — settle the money and move the project along.
   pending.status = DeliverableStatus.APPROVED;
@@ -608,14 +639,11 @@ export async function cancelEngagement(req: Request, res: Response) {
     .safeParse(req.body ?? {});
   const reason = parsed.success ? parsed.data.reason : undefined;
 
-  // Anything already in escrow goes back to the owner. Nothing has been
-  // released at this point — release only happens on approval, which ends the
-  // engagement — so refunding the deposit in full is always correct here.
-  const deposited = doc.payments
-    .filter((p) => p.kind === PaymentKind.ESCROW_DEPOSIT)
-    .reduce((sum, p) => sum + p.amountBdt, 0);
-  if (deposited > 0) {
-    doc.payments.push({ kind: PaymentKind.REFUND, amountBdt: deposited, at: new Date() });
+  // Whatever is still in escrow goes back to the owner. Not the whole deposit:
+  // a dispute may already have refunded some or all of it.
+  const refund = heldBdt(doc.payments);
+  if (refund > 0) {
+    doc.payments.push({ kind: PaymentKind.REFUND, amountBdt: refund, at: new Date() });
   }
 
   doc.status = StructuralStatus.CANCELLED;
@@ -631,9 +659,9 @@ export async function cancelEngagement(req: Request, res: Response) {
     title: "Structural engagement cancelled",
     body: reason
       ? preview(reason, 120)
-      : deposited > 0
-        ? `৳${deposited.toLocaleString("en-BD")} refunded from escrow.`
-        : "No money had been deposited.",
+      : refund > 0
+        ? `৳${refund.toLocaleString("en-BD")} refunded from escrow.`
+        : "No money was held in escrow.",
     link: `/projects/${idOf(doc.project)}`,
     actorId: req.auth!.sub,
   });

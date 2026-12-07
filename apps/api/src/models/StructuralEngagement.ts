@@ -120,7 +120,8 @@ const structuralEngagementSchema = new Schema<StructuralEngagementDoc>(
     releasedToEngineerBdt: { type: Number, min: 0 },
     cancelReason: { type: String, trim: true, maxlength: 500 },
   },
-  { timestamps: true }
+  // A save based on an out-of-date copy is rejected instead of overwriting.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 /** The statuses that mean "this engagement is still live". */

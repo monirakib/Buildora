@@ -29,6 +29,7 @@ import { Message } from "../models/Message";
 import { Product } from "../models/Product";
 import { MarketOrder } from "../models/MarketOrder";
 import { VerificationRequest } from "../models/VerificationRequest";
+import { monitoringReport } from "../services/monitoring";
 import { notifyMany } from "../services/notifications";
 import { sellerSelect, toOrder, toProduct } from "./marketplace.controller";
 
@@ -600,4 +601,9 @@ export async function listBroadcasts(req: Request, res: Response) {
     pageSize: MARKET_PAGE_SIZE,
   };
   return res.json({ data: result });
+}
+
+/** GET /api/admin/monitoring: server errors and slow requests and queries. */
+export function getMonitoring(_req: Request, res: Response) {
+  res.json({ data: monitoringReport() });
 }

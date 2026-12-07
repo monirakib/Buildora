@@ -11,9 +11,9 @@ import { env } from "../config/env";
  * instead. Two free tiers behave like one reliable one.
  *
  * The message vocabulary here is OpenAI's ("system" / "user" / "assistant" /
- * "tool"), because Groq speaks it natively and because tool calling only exists
- * in that shape. Gemini's format is different and is converted in one place,
- * toGeminiBody, rather than leaking into every caller.
+ * "tool"), because Groq speaks it natively. Gemini's format is different and is
+ * converted here, in toGeminiBody and askGeminiProvider, rather than leaking
+ * into every caller. Both providers can call tools.
  *
  * Keys are read here and never leave the server.
  */
@@ -31,6 +31,11 @@ export interface AiToolCall {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+  /**
+   * Gemini only: an opaque token it attaches to a call and expects back with
+   * the history, or it rejects the next request.
+   */
+  thoughtSignature?: string;
 }
 
 export interface AiMessage {
@@ -111,7 +116,12 @@ async function askGroqProvider(opts: {
         model: env.GROQ_MODEL,
         max_tokens: opts.maxTokens,
         temperature: opts.temperature,
-        messages: opts.messages,
+        // thoughtSignature is Gemini's own field; Groq rejects unknown ones.
+        messages: opts.messages.map((m) =>
+          m.tool_calls
+            ? { ...m, tool_calls: m.tool_calls.map(({ thoughtSignature: _, ...call }) => call) }
+            : m
+        ),
         // Only send the tools key when there are tools; some models behave
         // differently when handed an empty array.
         ...(opts.tools?.length
@@ -158,34 +168,73 @@ async function askGroqProvider(opts: {
 
 /* -------------------------------------------------------------- Gemini ---- */
 
+type GeminiPart = {
+  text?: string;
+  /** True on the model's private reasoning, which is not part of the answer. */
+  thought?: boolean;
+  thoughtSignature?: string;
+  functionCall?: { id?: string; name: string; args?: Record<string, unknown> };
+  functionResponse?: { id?: string; name: string; response: Record<string, unknown> };
+};
+
+/**
+ * Gemini's documented placeholder for a tool call it didn't make itself. Needed
+ * when Groq asked for the lookup and then failed before it could answer.
+ */
+const FOREIGN_CALL_SIGNATURE = "skip_thought_signature_validator";
+
 /**
  * Converts our OpenAI-shaped messages into Gemini's request body.
  *
- * Three differences to bridge: Gemini takes the system prompt out of the message
- * list and into its own field, it calls the assistant "model", and it has no
- * role for tool results at all — so a tool result is folded into a user turn,
- * clearly labelled, which is enough for the model to read it.
+ * The differences to bridge: the system prompt goes in its own field, the
+ * assistant is called "model", a tool call is a `functionCall` part, and the
+ * results of one round of calls go back together in a single "user" turn.
  */
-function toGeminiBody(messages: AiMessage[], maxTokens: number, temperature: number) {
+function toGeminiBody(opts: {
+  messages: AiMessage[];
+  tools?: AiToolSpec[];
+  maxTokens: number;
+  temperature: number;
+}) {
   const systemParts: string[] = [];
-  const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
+  const contents: { role: "user" | "model"; parts: GeminiPart[] }[] = [];
 
-  for (const m of messages) {
+  for (const m of opts.messages) {
     if (m.role === "system") {
       systemParts.push(m.content);
-      continue;
-    }
-    if (m.role === "tool") {
+    } else if (m.role === "tool") {
+      const part = {
+        functionResponse: {
+          id: m.tool_call_id,
+          name: m.name ?? "lookup",
+          response: { result: m.content },
+        },
+      };
+      const previous = contents[contents.length - 1];
+      if (previous?.parts[0]?.functionResponse) previous.parts.push(part);
+      else contents.push({ role: "user", parts: [part] });
+    } else if (m.tool_calls?.length) {
+      // Only the first call of a round carries a signature.
+      const signed = m.tool_calls.some((c) => c.thoughtSignature);
+      const calls = m.tool_calls.map((c, i) => ({
+        functionCall: {
+          id: c.id,
+          name: c.function.name,
+          args: JSON.parse(c.function.arguments || "{}") as Record<string, unknown>,
+        },
+        thoughtSignature:
+          c.thoughtSignature ?? (!signed && i === 0 ? FOREIGN_CALL_SIGNATURE : undefined),
+      }));
       contents.push({
-        role: "user",
-        parts: [{ text: `Tool result (${m.name ?? "lookup"}): ${m.content}` }],
+        role: "model",
+        parts: m.content ? [{ text: m.content }, ...calls] : calls,
       });
-      continue;
+    } else {
+      contents.push({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }],
+      });
     }
-    contents.push({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    });
   }
 
   return {
@@ -193,12 +242,26 @@ function toGeminiBody(messages: AiMessage[], maxTokens: number, temperature: num
       ? { systemInstruction: { parts: [{ text: systemParts.join("\n\n") }] } }
       : {}),
     contents,
-    generationConfig: { temperature, maxOutputTokens: maxTokens },
+    ...(opts.tools?.length
+      ? {
+          tools: [
+            {
+              functionDeclarations: opts.tools.map(({ name, description, parameters }) => {
+                // A tool with no inputs is declared without a parameter schema.
+                const takesInput = Object.keys(parameters.properties ?? {}).length > 0;
+                return { name, description, ...(takesInput ? { parameters } : {}) };
+              }),
+            },
+          ],
+        }
+      : {}),
+    generationConfig: { temperature: opts.temperature, maxOutputTokens: opts.maxTokens },
   };
 }
 
 async function askGeminiProvider(opts: {
   messages: AiMessage[];
+  tools?: AiToolSpec[];
   maxTokens: number;
   temperature: number;
 }): Promise<AiReply> {
@@ -212,7 +275,7 @@ async function askGeminiProvider(opts: {
         "Content-Type": "application/json",
         "x-goog-api-key": env.GEMINI_API_KEY!,
       },
-      body: JSON.stringify(toGeminiBody(opts.messages, opts.maxTokens, opts.temperature)),
+      body: JSON.stringify(toGeminiBody(opts)),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
@@ -232,33 +295,43 @@ async function askGeminiProvider(opts: {
   }
 
   const body = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    candidates?: { content?: { parts?: GeminiPart[] } }[];
   };
-  const text = body.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text ?? "")
+  const parts = body.candidates?.[0]?.content?.parts ?? [];
+  const text = parts
+    .filter((p) => !p.thought)
+    .map((p) => p.text ?? "")
     .join("")
     .trim();
+  const toolCalls: AiToolCall[] = parts.flatMap((p, i) =>
+    p.functionCall
+      ? [
+          {
+            id: p.functionCall.id ?? `gemini-${callCount.gemini}-${i}`,
+            type: "function" as const,
+            function: {
+              name: p.functionCall.name,
+              arguments: JSON.stringify(p.functionCall.args ?? {}),
+            },
+            thoughtSignature: p.thoughtSignature,
+          },
+        ]
+      : []
+  );
 
-  if (!text) throw new AiError("The assistant couldn't answer just now", true);
+  if (!text && toolCalls.length === 0) {
+    throw new AiError("The assistant couldn't answer just now", true);
+  }
 
-  // Gemini's function calling uses a different wire format from OpenAI's, and
-  // this path only runs when Groq is already down. Rather than maintain a second
-  // translation for a fallback of a fallback, tools are dropped before we get
-  // here (see askAi) and no tool calls are ever returned.
-  return { text, toolCalls: [], provider: "gemini" };
+  return { text, toolCalls, provider: "gemini" };
 }
 
 /* ----------------------------------------------------------------- API ---- */
 
 /**
  * Ask a model. Tries Groq, falls back to Gemini when Groq fails in a way that
- * the other provider might survive.
- *
- * When the fallback runs and tools were requested, the tools are dropped — see
- * askGeminiProvider for why — and the model is told plainly that it can't look
- * things up. An honest "I can't check that right now" beats a confident guess,
- * which is exactly what we'd get if we let it answer a data question with no
- * data.
+ * the other provider might survive. The same tools are offered to both, so a
+ * fallback answer is built from the same database lookups.
  */
 export async function askAi(opts: {
   messages: AiMessage[];
@@ -293,16 +366,10 @@ export async function askAi(opts: {
     throw new AiError("The assistant isn't configured (no model API key set)", false);
   }
 
-  const messages = opts.tools?.length
-    ? [
-        ...opts.messages,
-        {
-          role: "system" as const,
-          content:
-            "Tool lookups are unavailable right now. Answer only from the conversation and the context above. If the question needs a database lookup you cannot do, say so plainly instead of guessing.",
-        },
-      ]
-    : opts.messages;
-
-  return askGeminiProvider({ messages, maxTokens, temperature });
+  return askGeminiProvider({
+    messages: opts.messages,
+    tools: opts.tools,
+    maxTokens,
+    temperature,
+  });
 }

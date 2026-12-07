@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import mongoose from "mongoose";
 import { env } from "../config/env";
+import { trackQueries } from "../services/monitoring";
 
 /**
  * @param overrides.autoIndex Forces index auto-building on or off, ignoring the
@@ -9,9 +10,15 @@ import { env } from "../config/env";
  *   schemas, so connecting with `autoIndex: true` would build every missing
  *   index as a side effect and the "before" report would show a database that
  *   the report itself had just fixed.
+ *
+ * @param overrides.uri Connects somewhere other than MONGODB_URI. Only
+ *   `restore` uses it, so that a restore names its target explicitly.
  */
-export async function connectDb(overrides: { autoIndex?: boolean } = {}): Promise<boolean> {
-  if (!env.MONGODB_URI) {
+export async function connectDb(
+  overrides: { autoIndex?: boolean; uri?: string } = {}
+): Promise<boolean> {
+  const uri = overrides.uri ?? env.MONGODB_URI;
+  if (!uri) {
     console.warn("[db] MONGODB_URI not set, starting without a database connection.");
     console.warn("[db] Set it in apps/api/.env (local MongoDB or Atlas) to enable persistence.");
     return false;
@@ -22,7 +29,7 @@ export async function connectDb(overrides: { autoIndex?: boolean } = {}): Promis
   if (env.DNS_SERVERS) {
     dns.setServers(env.DNS_SERVERS.split(",").map((s) => s.trim()));
   }
-  await mongoose.connect(env.MONGODB_URI, {
+  await mongoose.connect(uri, {
     /**
      * The driver defaults to 100 connections. A free-tier Atlas cluster allows
      * 500 across everything that talks to it, so one API process was entitled
@@ -31,6 +38,8 @@ export async function connectDb(overrides: { autoIndex?: boolean } = {}): Promis
      * for the migration and rotation scripts to run while the app is up.
      */
     maxPoolSize: 10,
+    // Makes the driver announce each command, for the slow-query report.
+    monitorCommands: true,
     /**
      * Index builds are a deliberate step outside development — `pnpm
      * ensure:indexes`. Automatic building races the data migrations: the unique
@@ -40,6 +49,7 @@ export async function connectDb(overrides: { autoIndex?: boolean } = {}): Promis
      */
     autoIndex: overrides.autoIndex ?? env.NODE_ENV === "development",
   });
+  trackQueries(mongoose.connection.getClient());
   console.log("[db] Connected to MongoDB");
   return true;
 }

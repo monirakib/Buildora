@@ -69,6 +69,15 @@ export class ApiError extends Error {
 }
 
 /**
+ * True when the API answered "there is nothing here for you" (403 or 404), as
+ * opposed to a real failure such as the server being down. Only the first may
+ * be shown as an empty section.
+ */
+export function isNotVisible(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 403 || err.status === 404);
+}
+
+/**
  * The in-flight refresh, if there is one.
  *
  * Access tokens now expire in fifteen minutes, and a screen typically fires
@@ -443,11 +452,15 @@ export async function createInquiry(
 }
 
 /** GET /api/inquiries/mine — sent (land owner) or received (professional). */
-export async function listMyInquiries(token: string): Promise<Inquiry[]> {
-  const res = await request<{ data: { inquiries: Inquiry[] } }>("/api/inquiries/mine", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.data.inquiries;
+export async function listMyInquiries(
+  token: string,
+  page = 1
+): Promise<{ inquiries: Inquiry[]; hasMore: boolean }> {
+  const res = await request<{ data: { inquiries: Inquiry[]; hasMore: boolean } }>(
+    `/api/inquiries/mine?page=${page}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return res.data;
 }
 
 /**

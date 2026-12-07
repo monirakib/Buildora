@@ -75,14 +75,12 @@ export async function runAiConversation(opts: {
     }
 
     // The model's own message has to go back with its tool_calls attached —
-    // the API rejects a tool result that doesn't answer a call it can see.
-    messages.push({
-      role: "assistant",
-      content: reply.text,
-      tool_calls: reply.toolCalls,
-    });
+    // the API rejects a tool result that doesn't answer a call it can see, and
+    // also a call that never got a result, so extra calls are dropped here.
+    const calls = reply.toolCalls.slice(0, MAX_CALLS_PER_ROUND);
+    messages.push({ role: "assistant", content: reply.text, tool_calls: calls });
 
-    for (const call of reply.toolCalls.slice(0, MAX_CALLS_PER_ROUND)) {
+    for (const call of calls) {
       const name = call.function.name;
       const key = `${name}:${call.function.arguments}`;
       let result = seen.get(key);

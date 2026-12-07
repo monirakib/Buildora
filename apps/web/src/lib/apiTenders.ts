@@ -105,11 +105,15 @@ export const closeTender = (token: string, id: string) => tenderAction(token, id
 export const cancelTender = (token: string, id: string) => tenderAction(token, id, "cancel");
 
 /** GET /api/tenders — the contractor's board of open tenders. */
-export async function listOpenTenders(token: string): Promise<BoardTender[]> {
-  const res = await request<{ data: { tenders: BoardTender[] } }>("/api/tenders", {
-    headers: authed(token),
-  });
-  return res.data.tenders;
+export async function listOpenTenders(
+  token: string,
+  page = 1
+): Promise<{ tenders: BoardTender[]; hasMore: boolean }> {
+  const res = await request<{ data: { tenders: BoardTender[]; hasMore: boolean } }>(
+    `/api/tenders?page=${page}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 /** GET /api/tenders/:id — one tender, as this caller may see it. */
@@ -167,11 +171,15 @@ export interface MyBid extends Bid {
 }
 
 /** GET /api/bids/mine — the contractor's bid history. */
-export async function listMyBids(token: string): Promise<MyBid[]> {
-  const res = await request<{ data: { bids: MyBid[] } }>("/api/bids/mine", {
-    headers: authed(token),
-  });
-  return res.data.bids;
+export async function listMyBids(
+  token: string,
+  page = 1
+): Promise<{ bids: MyBid[]; hasMore: boolean }> {
+  const res = await request<{ data: { bids: MyBid[]; hasMore: boolean } }>(
+    `/api/bids/mine?page=${page}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 async function bidAction(

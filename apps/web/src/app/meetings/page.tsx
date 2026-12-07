@@ -14,6 +14,7 @@ import {
   type Meeting,
   type MeetingParty,
 } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import {
   acceptVenue,
   cancelMeeting,
@@ -60,6 +61,7 @@ export default function MeetingsPage() {
   const startCall = useCall((s) => s.start);
 
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,8 +70,17 @@ export default function MeetingsPage() {
 
   const reload = useCallback(async () => {
     if (!token) return;
-    setMeetings(await listMyMeetings(token));
+    const result = await listMyMeetings(token);
+    setMeetings(result.meetings);
+    setNextPage(result.hasMore ? 2 : null);
   }, [token]);
+
+  // Later pages hold older past meetings only; page 1 has all the upcoming ones.
+  async function loadMore(page: number) {
+    const result = await listMyMeetings(token!, page);
+    setMeetings((shown) => appendPage(shown, result.meetings));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   useEffect(() => {
     if (!mounted || !bootstrapped) return;
@@ -87,10 +98,10 @@ export default function MeetingsPage() {
   const upcoming = meetings.filter(
     (m) => new Date(m.endAt).getTime() >= now && m.status !== MeetingStatus.CANCELLED
   );
-  // Everything else: finished, or called off. Most recent first.
-  const past = meetings
-    .filter((m) => new Date(m.endAt).getTime() < now || m.status === MeetingStatus.CANCELLED)
-    .reverse();
+  // Everything else: finished, or called off. The server sends these newest first.
+  const past = meetings.filter(
+    (m) => new Date(m.endAt).getTime() < now || m.status === MeetingStatus.CANCELLED
+  );
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -170,6 +181,7 @@ export default function MeetingsPage() {
                   ))}
                 </Section>
               )}
+              <LoadMore nextPage={nextPage} onLoad={loadMore} />
             </>
           )}
         </div>
