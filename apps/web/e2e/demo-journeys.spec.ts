@@ -26,13 +26,18 @@ async function signIn(browser: Browser, username: string): Promise<Page> {
   });
   const page = await context.newPage();
   await watch(page, errors);
+  await logIn(page, username);
+  windows.set(username, page);
+  return page;
+}
+
+/** Types the login form and waits for the dashboard. */
+async function logIn(page: Page, username: string) {
   await page.goto("/auth");
   await page.locator('input[autocomplete="username"]').fill(username);
   await page.locator('input[autocomplete="current-password"]').fill(PASSWORD);
   await page.locator('button[type="submit"]').click();
   await page.waitForURL("**/dashboard");
-  windows.set(username, page);
-  return page;
 }
 
 /** Opens a project from the "Your projects" list and returns its path. */
@@ -248,6 +253,73 @@ test("7. the owner puts the materials for a design in the cart", async ({ browse
   await expect(materials.getByText(/2,400 ft²/)).toBeVisible();
   await materials.getByRole("button", { name: /^Add \d+ to cart/ }).click();
   await expect(owner.getByLabel("Your cart").getByText("60 grade deformed bar")).toBeVisible();
+});
+
+test("8. the owner walks through the design on a phone", async ({ browser }) => {
+  // A phone with its own login: copying the desktop's would look like a stolen one.
+  const phone = await browser.newContext({
+    baseURL: "http://localhost:3100",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await phone.newPage();
+  await watch(page, errors);
+  await logIn(page, "demo_owner");
+  const project = await openProject(page, "Green Valley Residence");
+  await page.goto(`${project}/studio`);
+  await expect(page.locator("#boot")).toHaveClass(/off/);
+
+  /** Where the walker stands and which way they face. */
+  const view = () =>
+    page.evaluate(() => {
+      const studio = window as unknown as {
+        BDS: {
+          camera: { fov: number; position: Record<string, number>; rotation: { y: number } };
+        };
+      };
+      const { fov, position, rotation } = studio.BDS.camera;
+      return { fov, x: position.x!, y: position.y!, z: position.z!, yaw: rotation.y };
+    });
+
+  await page.locator("#walkStart").tap();
+  await expect(page.locator(".topbar")).toBeHidden();
+  await expect(page.locator("#walkWhere")).toHaveText("Ground floor · Living & Dining");
+  const start = await view();
+
+  // Two fingers at once: one holds the stick forward, the other drags to look.
+  const touch = await phone.newCDPSession(page);
+  type Finger = { id: number; x: number; y: number };
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: Finger[]) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const stick = (await page.locator("#walkStick").boundingBox())!;
+  const thumb = { id: 1, x: stick.x + stick.width / 2, y: stick.y + stick.height / 2 };
+  const pushed = { ...thumb, y: thumb.y - 44 };
+  await send("touchStart", [thumb]);
+  await send("touchMove", [pushed]);
+  await send("touchStart", [pushed, { id: 2, x: 250, y: 350 }]);
+  await send("touchMove", [pushed, { id: 2, x: 310, y: 350 }]);
+  await expect
+    .poll(async () => Math.hypot((await view()).x - start.x, (await view()).z - start.z))
+    .toBeGreaterThan(2);
+  await send("touchEnd", []);
+
+  const walked = await view();
+  expect(walked.yaw - start.yaw).toBeCloseTo(0.3); // 60 pixels of looking
+  expect(walked.y).toBeCloseTo(start.y); // still at eye height
+
+  // Letting go stops you.
+  await page.waitForTimeout(300);
+  expect((await view()).x).toBeCloseTo(walked.x);
+
+  await page.locator("#walkUp").tap();
+  await expect(page.locator("#walkWhere")).toContainText("First floor");
+  expect((await view()).y).toBeCloseTo(start.y + 10.5);
+
+  await page.locator("#walkDone").tap();
+  await expect(page.locator(".topbar")).toBeVisible();
+  expect((await view()).fov).toBe(45);
+  await phone.close();
 });
 
 // Visits the screens the journeys above don't, so the security policy is
