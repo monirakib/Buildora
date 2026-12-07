@@ -98,11 +98,60 @@ test("2. the architect edits the design in the 3D studio", async ({ browser }) =
   await nameField.press("Tab");
   await saved;
 
+  // A few seconds later the drawing reaches the floor plans and the cost is
+  // worked out again from it.
+  await architect.waitForResponse((r) => r.url().includes("/estimate/latest") && r.ok());
+
   // Reload, so the name now comes back from the database.
   await architect.reload();
   await expect(architect.locator("#floorChip")).toHaveText(attack);
   await expect(nameField).toHaveValue(attack);
   expect(await architect.evaluate(() => (window as { hacked?: boolean }).hacked)).toBeUndefined();
+
+  // The build cost sits in the status bar, with its details one click away.
+  await architect.getByRole("button", { name: /^Cost ৳/ }).click();
+  const details = architect.getByRole("dialog", { name: "Build cost estimate" });
+  await expect(details.getByText("From your floor plans")).toBeVisible();
+  await details.getByRole("button", { name: "Close" }).click();
+  await expect(details).toBeHidden();
+});
+
+test("the architect furnishes a new room with one button", async ({ browser }) => {
+  const architect = await signIn(browser, "demo_architect");
+  const project = await openProject(architect, "Lakeview Family House");
+  await architect.goto(`${project}/studio`);
+  await expect(architect.locator("#boot")).toHaveClass(/off/);
+
+  // A new floor, with one room dragged out on the plan.
+  await architect.locator("#railFloor").click();
+  await architect.locator('#viewSeg [data-view="2d"]').click();
+  await architect.locator('#rail [data-tool="room"]').click();
+  const plan = (await architect.locator("#c2d").boundingBox())!;
+  const x = plan.x + plan.width / 2;
+  const y = plan.y + plan.height / 2;
+  await architect.mouse.move(x - 150, y - 120);
+  await architect.mouse.down();
+  await architect.mouse.move(x + 150, y + 120, { steps: 5 });
+  await architect.mouse.up();
+
+  const furniture = () =>
+    architect.evaluate(() => {
+      const studio = window as unknown as {
+        BDS: { project: { active: number; floors: { elements: { type: string }[] }[] } };
+      };
+      const { floors, active } = studio.BDS.project;
+      return floors[active]!.elements.filter((e) => e.type === "furniture").length;
+    });
+  expect(await furniture()).toBe(0);
+
+  // The demo copy has no AI key, so the usual furniture sets are used.
+  await architect.locator('.ptab[data-tab="ai"]').click();
+  await architect.getByRole("button", { name: "✦ Furnish empty rooms" }).click();
+  await expect(architect.locator("#aiMsgs")).toContainText(/Placed \d+ pieces/);
+  expect(await furniture()).toBeGreaterThan(0);
+
+  await architect.locator("#undoBtn").click();
+  expect(await furniture()).toBe(0);
 });
 
 test("3. checking permit rules and estimating the RAJUK fee", async ({ page }) => {
@@ -203,6 +252,10 @@ test("the admin sees how the server is doing", async ({ browser }) => {
   const admin = await signIn(browser, "demo_admin");
   await admin.goto("/admin");
   await expect(admin.getByText(/Since the server started/)).toBeVisible();
+
+  // Where rule documents are uploaded for the assistant to quote.
+  await admin.goto("/admin/rulebook");
+  await expect(admin.getByRole("button", { name: "Add document" })).toBeVisible();
 });
 
 test("a wrong password is refused", async ({ page }) => {

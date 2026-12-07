@@ -64,13 +64,13 @@ say so rather than failing. `apps/api/.env.example` documents each variable.
 
 ## Scripts
 
-| Command          | Description                                 |
-| ---------------- | ------------------------------------------- |
-| `pnpm dev`       | Run all apps in dev mode (Turborepo)        |
-| `pnpm build`     | Production build of all packages            |
-| `pnpm typecheck` | TypeScript checks across the workspace      |
-| `pnpm test`      | Unit and API integration tests (Vitest)     |
-| `pnpm format`    | Prettier over the whole repo                |
+| Command          | Description                             |
+| ---------------- | --------------------------------------- |
+| `pnpm dev`       | Run all apps in dev mode (Turborepo)    |
+| `pnpm build`     | Production build of all packages        |
+| `pnpm typecheck` | TypeScript checks across the workspace  |
+| `pnpm test`      | Unit and API integration tests (Vitest) |
+| `pnpm format`    | Prettier over the whole repo            |
 
 The test suite covers the pure logic that fails silently rather than loudly —
 the repricing sanity band and unit-alias table, the retrieval similarity
@@ -97,6 +97,34 @@ the app (web on 3100, API on 4100) with a temporary database and demo accounts
 (`apps/api/src/test/demo-server.ts`), so every run starts from the same data.
 It leaves a build in `apps/web/.next` pointing at port 4100, so run `pnpm build`
 again before `pnpm start`.
+
+## Rule documents
+
+The assistant can answer from rule documents that an admin uploads at
+`/admin/rulebook` (PDF or text, up to 10 MB). A signed-in user's answer shows the
+document and page behind each fact, how close the match was, and a warning when
+two documents disagree. The text is sent to Google to be indexed, so upload
+public documents only. A scanned PDF has no text to read and is refused.
+
+To measure how well it answers:
+
+```bash
+pnpm --filter @buildora/api eval:rulebook             # made-up sample rules
+pnpm --filter @buildora/api eval:rulebook --answers   # also writes the answers (about 6 minutes)
+```
+
+For your own documents, put them in a folder with an `eval.json` like
+[`apps/api/eval/sample/eval.json`](apps/api/eval/sample/eval.json) and pass the
+folder's path. It uses a temporary database, never the real one.
+
+## In the design studio
+
+- **Live cost.** The status bar shows the build cost range and compares it with
+  the owner's budget. It updates a few seconds after the drawing changes.
+- **Furnish empty rooms** (✦ AI tab, architect only). The AI chooses furniture
+  for each empty room and the studio places it, keeping doorways clear. Rooms
+  that already have furniture are left alone, and Undo takes it back. If no AI
+  model answers, standard furniture sets are used.
 
 ## Deployment
 
@@ -168,7 +196,7 @@ them. All data is real — read and written to MongoDB; nothing is mocked.
 | **Professional Directory** | Public architect, engineer and contractor directories — portfolios, ratings and reviews, filterable by division/district, feeding straight into Inquiries                                                                                                                                                                                                                                     |
 | **Comms Hub**              | Per-project messaging, 1:1 voice and video calls (WebRTC), notification bell, admin broadcasts                                                                                                                                                                                                                                                                                                |
 | **Project Hub**            | One tabbed view per project — Overview, Architect, Engineer, RAJUK, Contractor, Site diary, Documents — with a progress bar computed from real completed gates                                                                                                                                                                                                                                |
-| **Dashboard**              | Role-aware landing page — stats, attention items and upcoming events aggregated live from each actor's own projects, bids, proposals, meetings and disputes, not cached or mocked                                                                                                                                                                                                            |
+| **Dashboard**              | Role-aware landing page — stats, attention items and upcoming events aggregated live from each actor's own projects, bids, proposals, meetings and disputes, not cached or mocked                                                                                                                                                                                                             |
 
 ## External integrations
 
@@ -176,7 +204,7 @@ them. All data is real — read and written to MongoDB; nothing is mocked.
 | ----------------------- | --------------------------------------------- | ---------- |
 | Cloudinary              | Image, document and 3D model uploads          | yes        |
 | SSLCommerz              | Payment gateway (sandbox)                     | yes        |
-| Google Gemini           | NID card OCR, in-app assistant (fallback)     | yes        |
+| Google Gemini           | NID card OCR, rule search, assistant fallback | yes        |
 | Groq                    | In-app assistant, site diary digest (primary) | yes        |
 | OpenRouteService        | Delivery ETA and road route to the build site | yes        |
 | Open-Meteo              | Site diary weather and rain-day tally         | no         |

@@ -57,6 +57,8 @@ import { PriceRefreshRun } from "./PriceRefreshRun";
 import { PushSubscription } from "./PushSubscription";
 import { RateComposition } from "./RateComposition";
 import { Review } from "./Review";
+import { RuleChunk } from "./RuleChunk";
+import { RuleDocument } from "./RuleDocument";
 import { Session } from "./Session";
 import { SiteCheckIn } from "./SiteCheckIn";
 import { SiteDiaryEntry } from "./SiteDiaryEntry";
@@ -113,6 +115,8 @@ export const allModels = [
   PushSubscription,
   RateComposition,
   Review,
+  RuleChunk,
+  RuleDocument,
   Session,
   SiteCheckIn,
   SiteDiaryEntry,

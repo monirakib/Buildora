@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   assistantChat,
   clearAssistantChat,
@@ -10,6 +10,7 @@ import {
 import type { AiSuggestedAction } from "@buildora/shared";
 import { useSession } from "@/store/useSession";
 import { useAiContext } from "@/store/useAiContext";
+import { RuleSources } from "./RuleSources";
 import { SuggestedActions } from "./SuggestedActions";
 
 // Starter questions shown while the conversation is empty.
@@ -86,7 +87,10 @@ export function AssistantWidget() {
         history,
         useContext ? context : null
       );
-      setMessages((m) => [...m, { role: "model", content: answer.reply }]);
+      setMessages((m) => [
+        ...m,
+        { role: "model", content: answer.reply, evidence: answer.evidence },
+      ]);
       setActions(answer.actions);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -191,16 +195,18 @@ export function AssistantWidget() {
             ) : (
               <div className="flex flex-col gap-3">
                 {messages.map((m, i) => (
-                  <div
-                    key={i}
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                      m.role === "user"
-                        ? "self-end rounded-br-md bg-amber-400 font-semibold text-stone-950"
-                        : "self-start rounded-bl-md border border-stone-200/70 bg-white/70 text-stone-800 dark:border-white/10 dark:bg-white/10 dark:text-slate-100"
-                    }`}
-                  >
-                    {m.content}
-                  </div>
+                  <Fragment key={i}>
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                        m.role === "user"
+                          ? "self-end rounded-br-md bg-amber-400 font-semibold text-stone-950"
+                          : "self-start rounded-bl-md border border-stone-200/70 bg-white/70 text-stone-800 dark:border-white/10 dark:bg-white/10 dark:text-slate-100"
+                      }`}
+                    >
+                      {m.content}
+                    </div>
+                    {m.evidence && <RuleSources evidence={m.evidence} />}
+                  </Fragment>
                 ))}
                 {sending && (
                   <div className="flex items-center gap-1.5 self-start rounded-2xl rounded-bl-md border border-stone-200/70 bg-white/70 px-4 py-3 dark:border-white/10 dark:bg-white/10">

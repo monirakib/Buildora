@@ -108,6 +108,7 @@ const NAV = [
     items: [
       { href: "/supervisor", icon: "verify", label: "Verification queue" },
       { href: "/admin/permits", icon: "permits", label: "Permit data" },
+      { href: "/admin/rulebook", icon: "permits", label: "Rule documents" },
     ],
   },
 ];

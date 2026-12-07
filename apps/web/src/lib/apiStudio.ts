@@ -1,4 +1,5 @@
 import type {
+  FurnitureChoices,
   StudioDesign,
   StudioLoadResult,
   StudioVersion,
@@ -125,4 +126,17 @@ export async function askStudioAdvisor(
     }
   );
   return res.data.reply;
+}
+
+/** POST /api/projects/:id/floor-plans/furnish — what each empty room should hold. */
+export async function chooseFurniture(
+  projectId: string,
+  rooms: { name: string; widthFt: number; depthFt: number }[],
+  catalog: { id: string; widthFt: number; depthFt: number }[]
+): Promise<FurnitureChoices> {
+  const res = await request<{ data: FurnitureChoices }>(
+    `/api/projects/${projectId}/floor-plans/furnish`,
+    { method: "POST", headers: authed(), body: JSON.stringify({ rooms, catalog }) }
+  );
+  return res.data;
 }
