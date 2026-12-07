@@ -110,10 +110,9 @@ const envSchema = z.object({
   // feature 503s with a clear reason and nothing else breaks.
   //
   // Groq — free key, no card, from https://console.groq.com/keys. First choice
-  // because it hosts Llama, it's fast, and it's the only one of the two that
-  // speaks the OpenAI tool-calling format the assistant's lookups need.
+  // because it's fast and speaks the OpenAI format the app is written in.
   GROQ_API_KEY: z.string().optional(),
-  GROQ_MODEL: z.string().default("llama-3.3-70b-versatile"),
+  GROQ_MODEL: z.string().default("openai/gpt-oss-120b"),
   // Google Gemini — key from https://aistudio.google.com. The fallback for
   // chat, and the only provider for reading NID cards, since that needs vision.
   GEMINI_API_KEY: z.string().optional(),

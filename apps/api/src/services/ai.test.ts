@@ -101,6 +101,15 @@ describe("Gemini fallback with tools", () => {
     expect(JSON.stringify(sent.groq[1])).not.toContain("thoughtSignature");
   });
 
+  it("takes over when Groq has retired the model", async () => {
+    fakeProviders(
+      [json({ error: { code: "model_not_found" } }, 404)],
+      [geminiReply({ text: "Still here." })]
+    );
+
+    expect((await ask()).reply).toBe("Still here.");
+  });
+
   it("takes over after Groq has already asked for lookups", async () => {
     const groqCall = (id: string, name: string) => ({
       id,
