@@ -458,6 +458,7 @@ export default function NewProjectPage() {
                   <div className="sm:col-span-2">
                     <DapZoneCard
                       areaName={form.areaName}
+                      address={form.location?.formattedAddress}
                       landAreaKatha={form.landAreaKatha}
                       floors={form.floors}
                       buildingType={form.buildingType}
@@ -773,6 +774,7 @@ export default function NewProjectPage() {
                   canRun={form.areaName.trim().length >= 2}
                   input={{
                     areaName: form.areaName,
+                    address: form.location?.formattedAddress,
                     landAreaKatha: numberOrUndefined(form.landAreaKatha),
                     buildingType: form.buildingType || undefined,
                     floors: numberOrUndefined(form.floors),
@@ -839,7 +841,7 @@ export default function NewProjectPage() {
                   )}
                   {/* The zone card lives up in section 2, so repeat its limits
                       here — this panel stays in view while floors are typed. */}
-                  {dapZone && (
+                  {dapZone?.maxFar != null && (
                     <p
                       className={`mt-1 text-xs font-semibold ${
                         overZoneFloors

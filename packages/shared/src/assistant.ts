@@ -127,9 +127,11 @@ export interface BriefCoachResult {
   zone: {
     zoneCode: string;
     areaName: string;
-    landUse: string;
-    maxFar: number;
-    maxGroundCoveragePct: number;
+    authority?: string;
+    landUse?: string;
+    /** Absent when no limit is on record for the area. */
+    maxFar?: number;
+    maxGroundCoveragePct?: number;
     maxFloors?: number;
   } | null;
   plotSqm: number;

@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { isValidObjectId, type HydratedDocument } from "mongoose";
 import { z } from "zod";
 import {
+  BD_ALL_DISTRICTS,
   LandUse,
   type DapZone as DapZoneDto,
   type EcpsStep as EcpsStepDto,
@@ -11,7 +12,7 @@ import {
 import { DapZone, type DapZoneDoc } from "../models/DapZone";
 import { EcpsStep, type EcpsStepDoc } from "../models/EcpsStep";
 import { FeeRule, type FeeRuleDoc } from "../models/FeeRule";
-import { findZoneForArea } from "../services/dapZones";
+import { findZoneForArea, modernSpelling } from "../services/dapZones";
 
 // All the permit reference data (DAP zones, fee rates, ECPS steps) lives in
 // the database and is edited by admins here — never hardcoded in the app.
@@ -21,6 +22,8 @@ function toDapZoneDto(doc: HydratedDocument<DapZoneDoc>): DapZoneDto {
     id: doc._id.toString(),
     areaName: doc.areaName,
     zoneCode: doc.zoneCode,
+    district: doc.district,
+    authority: doc.authority,
     landUse: doc.landUse,
     maxFar: doc.maxFar,
     maxGroundCoveragePct: doc.maxGroundCoveragePct,
@@ -52,22 +55,28 @@ function toEcpsStepDto(doc: HydratedDocument<EcpsStepDoc>): EcpsStepDto {
 
 // ---------- Public: DAP zone checker ----------
 
-/** GET /api/permits/dap-zones?search= — public zone lookup by area name or code. */
+/**
+ * GET /api/permits/dap-zones?search=&district= — public zone lookup by area
+ * name, code or district.
+ */
 export async function listDapZones(req: Request, res: Response) {
   const filter: Record<string, unknown> = {};
-  const search = String(req.query.search ?? "").trim();
+  const search = modernSpelling(String(req.query.search ?? "").trim());
   if (search) {
     const safe = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const rx = new RegExp(safe, "i");
-    filter.$or = [{ areaName: rx }, { zoneCode: rx }];
+    filter.$or = [{ areaName: rx }, { zoneCode: rx }, { district: rx }];
   }
-  const docs = await DapZone.find(filter).sort({ areaName: 1 }).limit(100);
+  const district = String(req.query.district ?? "");
+  if (BD_ALL_DISTRICTS.includes(district)) filter.district = district;
+
+  const docs = await DapZone.find(filter).sort({ areaName: 1 }).limit(500);
   return res.json({ data: { zones: docs.map(toDapZoneDto) } });
 }
 
 /**
- * GET /api/permits/dap-zone-for?area=Dhanmondi — the one zone that governs a
- * locality, for the brief form's "which zone is my plot in?" check.
+ * GET /api/permits/dap-zone-for?area=Dhanmondi&address= — the one zone that
+ * governs a locality, for the brief form's "which zone is my plot in?" check.
  *
  * The matching lives in services/dapZones.ts because the assistant needs the
  * same answer, and two implementations of "which zone is this?" would sooner or
@@ -79,7 +88,8 @@ export async function findDapZoneForArea(req: Request, res: Response) {
     return res.status(400).json({ error: { message: "Enter the area first" } });
   }
 
-  const zone = await findZoneForArea(area);
+  const address = String(req.query.address ?? "").slice(0, 300);
+  const zone = await findZoneForArea(area, address);
   return res.json({ data: { zone: zone ? toDapZoneDto(zone) : null } });
 }
 
@@ -144,21 +154,29 @@ export async function listEcpsSteps(_req: Request, res: Response) {
 
 // ---------- Admin CRUD ----------
 
-const dapZoneSchema = z.object({
-  areaName: z.string().trim().min(2, "Enter the area name").max(80),
-  zoneCode: z.string().trim().min(1, "Enter the zone code").max(30),
-  landUse: z.enum(LandUse, { message: "Choose a land use" }),
-  maxFar: z.coerce.number().positive("Enter the maximum FAR"),
-  maxGroundCoveragePct: z.coerce.number().min(1).max(100),
-  maxFloors: z.preprocess(
-    (v) => (v === "" || v == null ? undefined : v),
-    z.coerce.number().int().min(1).max(100).optional()
-  ),
-  notes: z.preprocess(
-    (v) => (v === "" || v == null ? undefined : v),
-    z.string().trim().max(500).optional()
-  ),
-});
+/** A blank form field means "not set", so it is turned into undefined. */
+const blankable = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === "" || v == null ? undefined : v), schema.optional());
+
+const dapZoneSchema = z
+  .object({
+    areaName: z.string().trim().min(2, "Enter the area name").max(80),
+    zoneCode: z.string().trim().min(1, "Enter the zone code").max(30),
+    district: blankable(
+      z.string().refine((d) => BD_ALL_DISTRICTS.includes(d), "Choose a district from the list")
+    ),
+    authority: blankable(z.string().trim().max(120)),
+    landUse: blankable(z.enum(LandUse, { message: "Choose a land use" })),
+    maxFar: blankable(z.coerce.number().positive("Enter the maximum FAR")),
+    maxGroundCoveragePct: blankable(z.coerce.number().min(1).max(100)),
+    maxFloors: blankable(z.coerce.number().int().min(1).max(100)),
+    notes: blankable(z.string().trim().max(500)),
+  })
+  // One without the other would leave the checker with half an answer.
+  .refine(
+    (zone) => (zone.maxFar === undefined) === (zone.maxGroundCoveragePct === undefined),
+    "Enter both FAR and ground coverage, or leave both empty"
+  );
 
 const feeRuleSchema = z.object({
   category: z.enum(LandUse, { message: "Choose a category" }),

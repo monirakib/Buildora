@@ -92,7 +92,9 @@ export function BriefCoachPanel({
                 {result.zone.zoneCode} · {result.zone.areaName}
               </p>
               <p className="mt-1 text-xs text-stone-600 dark:text-slate-400">
-                Max FAR {result.zone.maxFar} · coverage {result.zone.maxGroundCoveragePct}%
+                {result.zone.maxFar != null
+                  ? `Max FAR ${result.zone.maxFar} · coverage ${result.zone.maxGroundCoveragePct}%`
+                  : "No FAR or coverage limit on record"}
                 {result.zone.maxFloors ? ` · max ${result.zone.maxFloors} floors` : ""}
               </p>
               {result.maxFloorAreaSqm != null && (

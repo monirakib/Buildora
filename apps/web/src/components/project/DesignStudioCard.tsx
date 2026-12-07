@@ -107,7 +107,7 @@ function ComplianceReadout({ compliance }: { compliance: PlanCompliance }) {
       {noZone ? (
         <p className="flex items-start gap-2 rounded-xl bg-stone-500/5 px-4 py-3 text-sm text-stone-600 dark:bg-white/5 dark:text-slate-400">
           <Ruler className="mt-0.5 h-4 w-4 shrink-0" />
-          No DAP zone record covers this area yet, so these figures have nothing to be checked
+          No building limit is on record for this area, so these figures have nothing to be checked
           against.
         </p>
       ) : over ? (

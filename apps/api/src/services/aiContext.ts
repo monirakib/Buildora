@@ -5,7 +5,7 @@ import { Tender } from "../models/Tender";
 import { Contract } from "../models/Contract";
 import { Milestone } from "../models/Milestone";
 import { canViewProject } from "../controllers/projects.controller";
-import { findZoneForArea } from "./dapZones";
+import { describeZoneRules, findZoneForArea } from "./dapZones";
 import { fenced, sanitizeForPrompt, TRUNCATE } from "./aiSafety";
 
 /**
@@ -44,10 +44,10 @@ async function describeProject(projectId: string, auth: AuthPayload): Promise<st
 
   // The zone limits the owner is actually bound by, read from the same
   // admin-maintained table the permit tools use.
-  const zone = await findZoneForArea(project.areaName);
+  const zone = await findZoneForArea(project.areaName, project.location?.formattedAddress);
   lines.push(
     zone
-      ? `DAP zone: ${zone.areaName} (${zone.zoneCode}), ${zone.landUse}, max FAR ${zone.maxFar}, max ground coverage ${zone.maxGroundCoveragePct}%${zone.maxFloors ? `, max ${zone.maxFloors} floors` : ""}`
+      ? `DAP zone: ${zone.areaName} (${zone.zoneCode}), ${describeZoneRules(zone)}`
       : `DAP zone: Buildora has no zone record for ${project.areaName}.`
   );
 
@@ -146,7 +146,7 @@ export async function describeContext(context: AiChatContext, auth: AuthPayload)
         const zone = await findZoneForArea(areaLine[1].trim());
         lines.push(
           zone
-            ? `DAP zone for ${zone.areaName} (${zone.zoneCode}): ${zone.landUse}, max FAR ${zone.maxFar}, max ground coverage ${zone.maxGroundCoveragePct}%${zone.maxFloors ? `, max ${zone.maxFloors} floors` : ""}`
+            ? `DAP zone for ${zone.areaName} (${zone.zoneCode}): ${describeZoneRules(zone)}`
             : `Buildora has no DAP zone record for that area, so do not state a limit for it.`
         );
       }
