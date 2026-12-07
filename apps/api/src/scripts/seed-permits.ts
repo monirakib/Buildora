@@ -1,13 +1,13 @@
 /**
- * Loads starter permit reference data — DAP zones, RAJUK fee rates, and ECPS
+ * Loads starter permit reference data — zones, RAJUK fee rates, and ECPS
  * process steps — so the permit tools have something to show on a fresh
- * database. Run from apps/api: `pnpm seed:permits`. Safe to re-run: it only
- * inserts into collections that are still empty, so admin edits are never
- * overwritten. The figures are representative starter values; admins maintain
- * the real ones from /admin/permits.
+ * database. Run from apps/api: `pnpm seed:permits`. Safe to re-run: it never
+ * overwrites an existing record, so admin edits are kept. (A district record an
+ * admin deleted does come back.) The Dhaka locality figures are representative
+ * starter values; admins maintain the real ones from /admin/permits.
  */
 import mongoose from "mongoose";
-import { LandUse } from "@buildora/shared";
+import { BD_ALL_DISTRICTS, LandUse } from "@buildora/shared";
 import { connectDb } from "../db/mongoose";
 import { DapZone } from "../models/DapZone";
 import { EcpsStep } from "../models/EcpsStep";
@@ -87,6 +87,49 @@ const DAP_ZONES = [
     notes: "",
   },
 ];
+
+/*
+ * One record for each of the 64 districts, saying who approves building plans
+ * there. They carry no FAR or coverage limit on purpose: we have no official
+ * figures for them, and a made-up legal limit is worse than none.
+ */
+const DEVELOPMENT_AUTHORITIES: Record<string, string> = {
+  Dhaka: "RAJUK",
+  Chattogram: "Chattogram Development Authority (CDA)",
+  Khulna: "Khulna Development Authority (KDA)",
+  Rajshahi: "Rajshahi Development Authority (RDA)",
+  "Cox's Bazar": "Cox's Bazar Development Authority",
+  Gazipur: "Gazipur Development Authority",
+  // Reported as newly created in October 2026.
+  Barishal: "Barishal Development Authority",
+  Cumilla: "Cumilla Development Authority",
+  Mymensingh: "Mymensingh Development Authority",
+  Narayanganj: "Narayanganj Development Authority",
+  Rangpur: "Rangpur Development Authority",
+  Sylhet: "Sylhet Development Authority",
+};
+
+const OUTSIDE_AUTHORITIES =
+  "a city corporation or municipality, apply there. Outside those, the upazila Building " +
+  "Construction Committee approves up to 7 storeys and the district committee approves taller ones.";
+
+/** RAJUK's area reaches into these neighbours of Dhaka. */
+const SHARED_WITH_RAJUK = ["Gazipur", "Narayanganj"];
+
+const DISTRICT_ZONES = BD_ALL_DISTRICTS.map((district) => {
+  const authority = DEVELOPMENT_AUTHORITIES[district];
+  const rajukNote = SHARED_WITH_RAJUK.includes(district) ? "Parts may fall under RAJUK. " : "";
+  return {
+    areaName: district,
+    // "Cox's Bazar" becomes "BD-COX-S-BAZAR".
+    zoneCode: `BD-${district.toUpperCase().replace(/[^A-Z]+/g, "-")}`,
+    district,
+    authority: authority ?? "Municipality or Building Construction Committee",
+    notes: authority
+      ? `${rajukNote}${authority} covers only its planning area. Elsewhere in the district, in ${OUTSIDE_AUTHORITIES}`
+      : `In ${OUTSIDE_AUTHORITIES}`,
+  };
+});
 
 const FEE_RULES = [
   {
@@ -186,12 +229,32 @@ async function main() {
     process.exit(1);
   }
 
+  const dhaka = { district: "Dhaka", authority: "RAJUK" };
   if ((await DapZone.countDocuments()) === 0) {
-    await DapZone.insertMany(DAP_ZONES);
+    await DapZone.insertMany(DAP_ZONES.map((zone) => ({ ...zone, ...dhaka })));
     console.log(`[seed] Inserted ${DAP_ZONES.length} DAP zones`);
   } else {
-    console.log("[seed] DAP zones already present, skipped");
+    // Databases seeded before records had a district: fill in the blanks only.
+    const codes = DAP_ZONES.map((zone) => zone.zoneCode);
+    await DapZone.updateMany(
+      { zoneCode: { $in: codes }, district: { $exists: false } },
+      { $set: dhaka }
+    );
+    console.log("[seed] DAP zones already present, kept");
   }
+
+  let added = 0;
+  for (const zone of DISTRICT_ZONES) {
+    // Inserts only when there is no record of this name yet, either in this
+    // district or one added without a district.
+    const result = await DapZone.updateOne(
+      { areaName: zone.district, district: { $in: [zone.district, null] } },
+      { $setOnInsert: zone },
+      { upsert: true }
+    );
+    added += result.upsertedCount;
+  }
+  console.log(`[seed] Added ${added} district records`);
 
   if ((await FeeRule.countDocuments()) === 0) {
     await FeeRule.insertMany(FEE_RULES);

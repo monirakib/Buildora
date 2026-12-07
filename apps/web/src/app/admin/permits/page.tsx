@@ -30,6 +30,7 @@ import { Navbar } from "@/components/landing/Navbar";
 import { formatBdt, formatDate, landUseLabels } from "@/components/app/projectStatus";
 import { surfaceClass } from "@/components/ui/surface";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { DistrictOptions } from "@/components/ui/DistrictOptions";
 
 const inputClass =
   "block w-full rounded-xl border border-stone-300/80 bg-white/70 px-4 py-2.5 text-sm text-stone-900 placeholder-stone-400 backdrop-blur transition outline-none focus:border-amber-500 focus:bg-white/90 focus:ring-2 focus:ring-amber-400/30 dark:border-white/15 dark:bg-white/5 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/10";
@@ -134,7 +135,9 @@ export default function AdminPermitsPage() {
 const emptyZoneForm = {
   areaName: "",
   zoneCode: "",
-  landUse: String(LandUse.RESIDENTIAL),
+  district: "",
+  authority: "",
+  landUse: "",
   maxFar: "",
   maxGroundCoveragePct: "",
   maxFloors: "",
@@ -143,6 +146,7 @@ const emptyZoneForm = {
 
 function DapZonesAdmin({ token }: { token: string }) {
   const [zones, setZones] = useState<DapZone[]>([]);
+  const [filter, setFilter] = useState("");
   const [form, setForm] = useState(emptyZoneForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -159,9 +163,11 @@ function DapZonesAdmin({ token }: { token: string }) {
     setForm({
       areaName: z.areaName,
       zoneCode: z.zoneCode,
-      landUse: z.landUse,
-      maxFar: String(z.maxFar),
-      maxGroundCoveragePct: String(z.maxGroundCoveragePct),
+      district: z.district ?? "",
+      authority: z.authority ?? "",
+      landUse: z.landUse ?? "",
+      maxFar: z.maxFar?.toString() ?? "",
+      maxGroundCoveragePct: z.maxGroundCoveragePct?.toString() ?? "",
       maxFloors: z.maxFloors?.toString() ?? "",
       notes: z.notes ?? "",
     });
@@ -195,17 +201,33 @@ function DapZonesAdmin({ token }: { token: string }) {
     }
   }
 
+  const needle = filter.trim().toLowerCase();
+  const shown = zones.filter((z) =>
+    `${z.areaName} ${z.zoneCode} ${z.district ?? ""}`.toLowerCase().includes(needle)
+  );
+
   return (
     <div className="flex flex-col gap-5">
       {error && <p className="alert alert-danger">{error}</p>}
 
       <div className={cardClass}>
-        <ul className="divide-y divide-black/10 text-sm dark:divide-white/10">
-          {zones.map((z) => (
+        <input
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter by area, code or district"
+          aria-label="Filter zones"
+          className={inputClass}
+        />
+        <ul className="mt-3 max-h-96 divide-y divide-black/10 overflow-y-auto text-sm dark:divide-white/10">
+          {shown.map((z) => (
             <li key={z.id} className="flex items-center justify-between gap-3 py-2.5">
               <span>
-                <strong>{z.areaName}</strong> · {z.zoneCode} · {landUseLabels[z.landUse]} · FAR{" "}
-                {z.maxFar} · {z.maxGroundCoveragePct}%{z.maxFloors ? ` · ≤${z.maxFloors}F` : ""}
+                <strong>{z.areaName}</strong> · {z.zoneCode}
+                {z.landUse ? ` · ${landUseLabels[z.landUse]}` : ""}
+                {z.maxFar != null
+                  ? ` · FAR ${z.maxFar} · ${z.maxGroundCoveragePct}%`
+                  : " · no limits on record"}
+                {z.maxFloors ? ` · ≤${z.maxFloors}F` : ""}
               </span>
               <span className="flex shrink-0 gap-2">
                 <button type="button" onClick={() => startEdit(z)} className={smallButton}>
@@ -253,12 +275,37 @@ function DapZonesAdmin({ token }: { token: string }) {
             />
           </div>
           <div>
+            <label className={labelClass}>District</label>
+            <select
+              value={form.district}
+              onChange={(e) => setForm((f) => ({ ...f, district: e.target.value }))}
+              className={inputClass}
+            >
+              <option value="">Not set</option>
+              <DistrictOptions />
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>Approving authority</label>
+            <input
+              value={form.authority}
+              onChange={(e) => setForm((f) => ({ ...f, authority: e.target.value }))}
+              placeholder="RAJUK"
+              className={inputClass}
+            />
+          </div>
+          <p className="text-xs text-stone-500 sm:col-span-2 dark:text-slate-400">
+            Leave the limits empty when you have no official figure. FAR and ground coverage go
+            together.
+          </p>
+          <div>
             <label className={labelClass}>Land use</label>
             <select
               value={form.landUse}
               onChange={(e) => setForm((f) => ({ ...f, landUse: e.target.value }))}
               className={inputClass}
             >
+              <option value="">Not set</option>
               {Object.values(LandUse).map((c) => (
                 <option key={c} value={c}>
                   {landUseLabels[c]}
@@ -274,7 +321,6 @@ function DapZonesAdmin({ token }: { token: string }) {
               min="0.1"
               value={form.maxFar}
               onChange={(e) => setForm((f) => ({ ...f, maxFar: e.target.value }))}
-              required
               className={inputClass}
             />
           </div>
@@ -286,7 +332,6 @@ function DapZonesAdmin({ token }: { token: string }) {
               max="100"
               value={form.maxGroundCoveragePct}
               onChange={(e) => setForm((f) => ({ ...f, maxGroundCoveragePct: e.target.value }))}
-              required
               className={inputClass}
             />
           </div>

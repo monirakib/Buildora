@@ -24,7 +24,7 @@ import { FloorPlan, type FloorPlanDoc } from "../models/FloorPlan";
 import { askGroq, isGroqConfigured } from "../services/groq";
 import { blockedFor, noteRefusal, screenPrompt, screenReply } from "../services/aiGuard";
 import { fenced, sanitizeForPrompt } from "../services/aiSafety";
-import { DapZone } from "../models/DapZone";
+import { findZoneForArea } from "../services/dapZones";
 import type { ProjectDoc } from "../models/Project";
 import { refreshEstimate } from "../services/estimateLadder";
 import { findProjectOr404 } from "./projects.controller";
@@ -264,9 +264,8 @@ async function computeCompliance(
   const far = plotAreaSqft > 0 ? totalBuiltAreaSqft / plotAreaSqft : 0;
   const groundCoveragePct = plotAreaSqft > 0 ? (groundFloorAreaSqft / plotAreaSqft) * 100 : 0;
 
-  // Match the zone on the project's locality, case-insensitively.
-  const safeArea = project.areaName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const zone = await DapZone.findOne({ areaName: new RegExp(`^${safeArea}$`, "i") });
+  // The same matching the brief form uses, so the two never disagree.
+  const zone = await findZoneForArea(project.areaName, project.location?.formattedAddress);
 
   const base = {
     plotAreaSqft: Math.round(plotAreaSqft),
@@ -277,21 +276,22 @@ async function computeCompliance(
     floorsDrawn,
   };
 
-  if (!zone) {
+  // No record at all, or one that only says who approves the plans.
+  if (!zone || (zone.maxFar == null && !zone.maxFloors)) {
     return {
       ...base,
       verdict: "no-zone",
-      issues: [`No DAP zone record covers "${project.areaName}" yet.`],
+      issues: [`No building limit is on record for "${project.areaName}" yet.`],
     };
   }
 
   const issues: string[] = [];
-  if (far > zone.maxFar) {
+  if (zone.maxFar != null && far > zone.maxFar) {
     issues.push(
       `Built area gives FAR ${base.far}, above the ${zone.maxFar} allowed in ${zone.zoneCode}.`
     );
   }
-  if (groundCoveragePct > zone.maxGroundCoveragePct) {
+  if (zone.maxGroundCoveragePct != null && groundCoveragePct > zone.maxGroundCoveragePct) {
     issues.push(
       `Ground coverage is ${base.groundCoveragePct}%, above the ${zone.maxGroundCoveragePct}% allowed.`
     );
