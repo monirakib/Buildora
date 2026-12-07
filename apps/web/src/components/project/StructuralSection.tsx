@@ -26,6 +26,8 @@ import {
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { GatewayPayButton } from "@/components/app/GatewayPayButton";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
+import { describeLoadError, type LoadErrorInfo } from "@/lib/loadError";
 
 const inputClass =
   "block w-full rounded-xl border border-stone-300/80 bg-white/70 px-4 py-2.5 text-sm text-stone-900 placeholder-stone-400 backdrop-blur transition outline-none focus:border-amber-500 focus:bg-white/90 focus:ring-2 focus:ring-amber-400/30 dark:border-white/15 dark:bg-white/5 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/10";
@@ -101,16 +103,24 @@ export function StructuralSection({
   // still offers the manual form. Set by GatewayPayButton once it knows.
   const [gatewayDown, setGatewayDown] = useState(false);
 
+  // A failed load is kept as an error. Treated as "no engagement", it showed the
+  // owner the invitation to appoint an engineer on a project that already had
+  // one — an invitation to start a second, duplicate engagement.
+  const [loadError, setLoadError] = useState<LoadErrorInfo | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadError(null);
     getProjectEngagement(token, project.id)
       .then((res) => active && setEngagement(res))
-      .catch(() => active && setEngagement(null))
+      .catch((err) => active && setLoadError(describeLoadError(err, "the structural engagement")))
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
-  }, [token, project.id]);
+  }, [token, project.id, attempt]);
 
   /** Runs an action, shows its error, and refreshes the project underneath. */
   async function run(fn: () => Promise<StructuralEngagement>) {
@@ -131,6 +141,14 @@ export function StructuralSection({
   const isArchitect = project.architect ? userId === project.architect.id : false;
 
   if (loading) return null;
+
+  if (loadError) {
+    return (
+      <section className="mt-10">
+        <LoadError error={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+      </section>
+    );
+  }
 
   // Nothing engaged yet — only the owner sees the invitation to appoint one.
   if (!engagement || engagement.status === StructuralStatus.CANCELLED) {
@@ -368,17 +386,25 @@ function AppointPanel({
   const [chosen, setChosen] = useState<string | null>(null);
   const [fee, setFee] = useState("");
   const [open, setOpen] = useState(false);
+  // "Couldn't search" is not "nobody matched".
+  const [searchError, setSearchError] = useState<LoadErrorInfo | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
+    setSearchError(null);
     listProfessionals({ role: UserRole.STRUCTURAL_ENGINEER, search: search || undefined })
       .then((res) => active && setEngineers(res.items))
-      .catch(() => active && setEngineers([]));
+      .catch((err) => {
+        if (!active) return;
+        setEngineers([]);
+        setSearchError(describeLoadError(err, "the engineer list"));
+      });
     return () => {
       active = false;
     };
-  }, [open, search]);
+  }, [open, search, attempt]);
 
   return (
     <section className="mt-10">
@@ -407,8 +433,15 @@ function AppointPanel({
               className={inputClass}
             />
 
+            {searchError && (
+              <LoadError
+                error={searchError}
+                onRetry={() => setAttempt((n) => n + 1)}
+                className="mt-3"
+              />
+            )}
             <ul className="mt-3 flex max-h-72 flex-col gap-2 overflow-y-auto">
-              {engineers.length === 0 ? (
+              {searchError ? null : engineers.length === 0 ? (
                 <li className="text-sm text-stone-500 dark:text-slate-500">
                   No verified structural engineers found yet.
                 </li>

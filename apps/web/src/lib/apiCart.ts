@@ -1,5 +1,5 @@
 import type { Cart, CartCheckoutInput, MarketOrder } from "@buildora/shared";
-import { request } from "./api";
+import { idempotencyHeader, request } from "./api";
 
 const authed = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -53,14 +53,22 @@ export async function clearCart(token: string): Promise<Cart> {
   return res.data.cart;
 }
 
-/** POST /api/marketplace/cart/checkout — one order per line, then an empty cart. */
+/**
+ * POST /api/marketplace/cart/checkout — one order per line, then an empty cart.
+ * Pass the same `idempotencyKey` for every retry of one checkout.
+ */
 export async function checkoutCart(
   token: string,
-  input: CartCheckoutInput
+  input: CartCheckoutInput,
+  idempotencyKey?: string
 ): Promise<{ orders: MarketOrder[]; cart: Cart }> {
   const res = await request<{ data: { orders: MarketOrder[]; cart: Cart } }>(
     "/api/marketplace/cart/checkout",
-    { method: "POST", headers: authed(token), body: JSON.stringify(input) }
+    {
+      method: "POST",
+      headers: { ...authed(token), ...idempotencyHeader(idempotencyKey) },
+      body: JSON.stringify(input),
+    }
   );
   return res.data;
 }

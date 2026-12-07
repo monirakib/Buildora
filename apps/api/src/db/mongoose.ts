@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import mongoose from "mongoose";
 import { env } from "../config/env";
+import { attachSlowQueryMonitor } from "./slowQuery";
 
 /**
  * @param overrides.autoIndex Forces index auto-building on or off, ignoring the
@@ -39,7 +40,14 @@ export async function connectDb(overrides: { autoIndex?: boolean } = {}): Promis
      * simply mid-migration.
      */
     autoIndex: overrides.autoIndex ?? env.NODE_ENV === "development",
+    /**
+     * Command monitoring feeds the slow-query report (db/slowQuery.ts). The
+     * events are emitted in-process and cost a timestamp and a map entry per
+     * command, which is nothing next to the network round trip being timed.
+     */
+    monitorCommands: true,
   });
+  attachSlowQueryMonitor(mongoose.connection.getClient());
   console.log("[db] Connected to MongoDB");
   return true;
 }

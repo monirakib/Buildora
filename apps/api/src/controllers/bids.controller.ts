@@ -20,6 +20,7 @@ import { Milestone } from "../models/Milestone";
 import { Project } from "../models/Project";
 import { Tender } from "../models/Tender";
 import { notify, preview } from "../services/notifications";
+import { pageInfo, parsePage } from "../utils/pagination";
 import { refId } from "../utils/refId";
 import { findTenderOr404 } from "./tenders.controller";
 
@@ -152,21 +153,38 @@ export async function submitBid(req: Request, res: Response) {
     }));
   const totalBdt = Math.round(lines.reduce((sum, l) => sum + l.amountBdt, 0) * 100) / 100;
 
-  const bid = await Bid.findOneAndUpdate(
-    { tender: tender._id, contractor: req.auth!.sub },
-    {
-      tender: tender._id,
-      contractor: req.auth!.sub,
-      lines,
-      totalBdt,
-      timelineWeeks: parsed.data.timelineWeeks,
-      validityDays: parsed.data.validityDays,
-      coverLetter: parsed.data.coverLetter,
-      status: BidStatus.SUBMITTED,
-      submittedAt: new Date(),
-    },
-    { new: true, upsert: true, setDefaultsOnInsert: true }
-  ).populate({ path: "contractor", select: "name username company ratingAvg ratingCount" });
+  const upsertBid = () =>
+    Bid.findOneAndUpdate(
+      { tender: tender._id, contractor: req.auth!.sub },
+      {
+        tender: tender._id,
+        contractor: req.auth!.sub,
+        lines,
+        totalBdt,
+        timelineWeeks: parsed.data.timelineWeeks,
+        validityDays: parsed.data.validityDays,
+        coverLetter: parsed.data.coverLetter,
+        status: BidStatus.SUBMITTED,
+        submittedAt: new Date(),
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    ).populate({ path: "contractor", select: "name username company ratingAvg ratingCount" });
+
+  /**
+   * Two first-time submits racing (a double click, a retried request) can both
+   * miss the find and both try to insert. The unique {tender, contractor}
+   * index lets one insert through and rejects the other with E11000 — which
+   * is the duplicate being prevented, not a failure. Running the upsert once
+   * more turns the loser into an ordinary update of the winner's document, so
+   * the contractor still ends up with exactly one bid, holding these rates.
+   */
+  let bid;
+  try {
+    bid = await upsertBid();
+  } catch (err) {
+    if (!(err && typeof err === "object" && "code" in err && err.code === 11000)) throw err;
+    bid = await upsertBid();
+  }
 
   // The owner learns a bid arrived, but not what's in it — the count is all
   // they get until bidding closes.
@@ -258,11 +276,18 @@ export async function listTenderBids(req: Request, res: Response) {
   return res.json({ data: { bids: bids.map(toBidDto), comparison } });
 }
 
-/** GET /api/bids/mine — the contractor's own bids, newest first. */
+/** GET /api/bids/mine — the contractor's own bids, newest first, a page at a time. */
 export async function listMyBids(req: Request, res: Response) {
-  const bids = await Bid.find({ contractor: req.auth!.sub })
-    .sort({ createdAt: -1 })
-    .populate({ path: "contractor", select: "name username company ratingAvg ratingCount" });
+  const mine = { contractor: req.auth!.sub };
+  const paging = parsePage(req.query, { defaultSize: 20, maxSize: 50 });
+  const [bids, total] = await Promise.all([
+    Bid.find(mine)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(paging.skip)
+      .limit(paging.pageSize)
+      .populate({ path: "contractor", select: "name username company ratingAvg ratingCount" }),
+    Bid.countDocuments(mine),
+  ]);
 
   // The tender each one is on, so the list reads as something other than ids.
   const tenders = await Tender.find({ _id: { $in: bids.map((b) => b.tender) } }).select(
@@ -281,6 +306,7 @@ export async function listMyBids(req: Request, res: Response) {
           tenderDeadlineAt: tender?.deadlineAt?.toISOString(),
         };
       }),
+      pagination: pageInfo(paging, total),
     },
   });
 }

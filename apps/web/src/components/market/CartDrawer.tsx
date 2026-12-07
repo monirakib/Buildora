@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -23,6 +23,7 @@ import {
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Alert } from "@/components/ui/Alert";
 import { Button, DrawnCheck } from "@/components/ui/Button";
+import { newIdempotencyKey } from "@/lib/api";
 import { estimateDelivery } from "@/lib/apiEstimator";
 import { listMyProjects } from "@/lib/apiProjects";
 import { imageAt } from "@/lib/imageUrl";
@@ -187,12 +188,19 @@ export function CartDrawer() {
   const [placed, setPlaced] = useState<MarketOrder[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One key per checkout, re-sent on a retry and replaced once it succeeds —
+  // so a retry after a dropped response can't place the orders twice.
+  const checkoutKey = useRef(newIdempotencyKey());
 
   // Checkout form.
   const [projects, setProjects] = useState<Project[]>([]);
   const [form, setForm] = useState({ projectId: "", deliveryAddress: "", phone: "", note: "" });
   const [estimates, setEstimates] = useState<Record<string, DeliveryEstimate>>({});
   const [routing, setRouting] = useState(false);
+  // Different details make a different request; it gets its own key.
+  useEffect(() => {
+    checkoutKey.current = newIdempotencyKey();
+  }, [form]);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -272,12 +280,18 @@ export function CartDrawer() {
     setBusy(true);
     setError(null);
     try {
-      const orders = await checkout(token, {
-        deliveryAddress: form.deliveryAddress,
-        phone: form.phone,
-        note: form.note || undefined,
-        projectId: form.projectId || undefined,
-      });
+      const orders = await checkout(
+        token,
+        {
+          deliveryAddress: form.deliveryAddress,
+          phone: form.phone,
+          note: form.note || undefined,
+          projectId: form.projectId || undefined,
+        },
+        checkoutKey.current
+      );
+      // This checkout is done; the next one is a different action.
+      checkoutKey.current = newIdempotencyKey();
       setPlaced(orders);
       setStep("done");
       toast.success(`${orders.length} order${orders.length === 1 ? "" : "s"} placed`);

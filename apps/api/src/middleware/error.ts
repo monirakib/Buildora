@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { env } from "../config/env";
+import { log } from "../services/logger";
 
 export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: { message: "Route not found" } });
@@ -42,15 +43,23 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
    * random, it means nothing on its own, and it is the only thing tying a
    * screenshot to a stack trace.
    */
-  const reference = randomUUID().slice(0, 8);
+  // The request id from middleware/requestLog.ts when there is one, so the
+  // reference a user quotes matches the `http_request` line for the same call.
+  const reference =
+    typeof res.locals.requestId === "string" ? res.locals.requestId : randomUUID().slice(0, 8);
 
-  // Method and path only — never the body, and never the query string.
-  // `req.path` excludes the query on purpose: /api/auth/verify-email carries a
-  // single-use token there, and /api/auth/login and /register carry plaintext
-  // passwords in the body. A logger that printed either would write them to
-  // disk in the clear. If a full HTTP request logger is ever added, it needs a
-  // redaction list before it goes anywhere near those routes.
-  console.error(`[api] Unhandled error ${reference} on ${req.method} ${req.path}:`, err);
+  // Method and route pattern only — never the body, and never the query
+  // string. /api/auth/verify-email carries a single-use token in its query,
+  // /api/public/p/:token a share token in its path, and /api/auth/login and
+  // /register plaintext passwords in the body. The logger also redacts by key
+  // name (services/logger.ts), but nothing here hands it a body to redact.
+  log.error("unhandled_error", {
+    requestId: reference,
+    method: req.method,
+    route: req.route?.path ? `${req.baseUrl}${String(req.route.path)}` : req.baseUrl || "unmatched",
+    userId: req.auth?.sub,
+    error: err,
+  });
 
   // Only development sees the real message. Read from the validated config
   // rather than process.env directly: the old check was `!== "production"`,

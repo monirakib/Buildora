@@ -1423,6 +1423,17 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
+/**
+ * Sent beside a list that kept its original response key (`projects`,
+ * `orders`, `tenders`, `bids`, `proposals`) when it became paginated.
+ */
+export interface PageInfo {
+  page: number;
+  pageSize: number;
+  total: number;
+  hasMore: boolean;
+}
+
 export interface ApiSuccess<T> {
   data: T;
 }

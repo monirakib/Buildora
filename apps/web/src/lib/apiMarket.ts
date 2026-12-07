@@ -1,4 +1,4 @@
-import type { MarketOrder, OrderStatus, Paginated, Product } from "@buildora/shared";
+import type { MarketOrder, OrderStatus, PageInfo, Paginated, Product } from "@buildora/shared";
 import { request } from "./api";
 
 /* ---------- Catalogue ---------- */
@@ -79,11 +79,16 @@ export async function deleteProduct(token: string, id: string): Promise<void> {
   });
 }
 
-export async function listOrders(token: string): Promise<MarketOrder[]> {
-  const res = await request<{ data: { orders: MarketOrder[] } }>("/api/marketplace/orders", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.data.orders;
+/** One page of the caller's orders, newest first. */
+export async function listOrders(
+  token: string,
+  page = 1
+): Promise<{ orders: MarketOrder[]; pagination: PageInfo }> {
+  const res = await request<{ data: { orders: MarketOrder[]; pagination: PageInfo } }>(
+    `/api/marketplace/orders?page=${page}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return res.data;
 }
 
 export async function updateOrderStatus(

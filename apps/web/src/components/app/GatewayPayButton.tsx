@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { SSLCOMMERZ_MAX_BDT, type PaymentPurpose } from "@buildora/shared";
+import { newIdempotencyKey } from "@/lib/api";
 import { getPaymentConfig, startCheckout } from "@/lib/apiPayments";
 import { formatBdt } from "@/components/app/projectStatus";
 
@@ -40,6 +41,8 @@ export function GatewayPayButton({
   const [sandbox, setSandbox] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Re-sent if this press is retried, so a double press opens one session.
+  const payKey = useRef(newIdempotencyKey());
 
   useEffect(() => {
     let active = true;
@@ -82,7 +85,11 @@ export function GatewayPayButton({
     setBusy(true);
     setError(null);
     try {
-      const { gatewayUrl } = await startCheckout(token, purpose, refId);
+      const { gatewayUrl } = await startCheckout(token, purpose, refId, payKey.current);
+      // A fresh key for next time: if the payer comes back (cancelled at the
+      // gateway, or the browser restores this page) a new press should open a
+      // new session, not replay this one.
+      payKey.current = newIdempotencyKey();
       window.location.href = gatewayUrl;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't open the payment page");

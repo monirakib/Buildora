@@ -161,6 +161,28 @@ export async function request<T>(path: string, init?: RequestInit, retry = true)
   return res.json() as Promise<T>;
 }
 
+/**
+ * A fresh key for the API's `Idempotency-Key` header.
+ *
+ * Generate one per *action* — one checkout, one bid, one Pay press — and send
+ * the same key with every retry of that action. The server runs the first
+ * request and answers every repeat with the stored result, so a double click
+ * or a retry after a dropped connection can't place a second order.
+ *
+ * `randomUUID` only exists in secure contexts; opening the dev server over a
+ * LAN IP on a phone is not one, so there is a fallback with the same entropy.
+ */
+export function newIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The header, or nothing when there is no key. */
+export function idempotencyHeader(key?: string): Record<string, string> {
+  return key ? { "Idempotency-Key": key } : {};
+}
+
 export function getApiHealth() {
   return request<ApiHealth>("/api/health");
 }

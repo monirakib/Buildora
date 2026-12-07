@@ -23,15 +23,36 @@ export async function listConversations(token: string): Promise<Conversation[]> 
   return res.data.conversations;
 }
 
-/** GET /api/messages/conversations/:id — thread + messages (marks them read). */
+/**
+ * GET /api/messages/conversations/:id — the thread and its newest messages
+ * (marks them read). Pass `before` (the oldest message id you hold) to fetch
+ * the page above it; `hasMore` says whether there is one.
+ */
 export async function getConversationMessages(
   token: string,
-  id: string
-): Promise<{ conversation: Conversation; messages: ChatMessage[] }> {
+  id: string,
+  before?: string
+): Promise<{ conversation: Conversation; messages: ChatMessage[]; hasMore: boolean }> {
+  const query = before ? `?before=${encodeURIComponent(before)}` : "";
   const res = await request<{
-    data: { conversation: Conversation; messages: ChatMessage[] };
-  }>(`/api/messages/conversations/${id}`, { headers: authed(token) });
-  return res.data;
+    data: { conversation: Conversation; messages: ChatMessage[]; hasMore?: boolean };
+  }>(`/api/messages/conversations/${id}${query}`, { headers: authed(token) });
+  return { ...res.data, hasMore: res.data.hasMore ?? false };
+}
+
+/**
+ * Combines loaded messages with a freshly fetched page: one copy of each id,
+ * oldest first. Used for both directions — a poll bringing the newest page,
+ * and "load earlier" bringing the one above.
+ */
+export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const byId = new Map(current.map((m) => [m.id, m]));
+  for (const m of incoming) byId.set(m.id, m);
+  return [...byId.values()].sort(
+    (a, b) =>
+      new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
 }
 
 /** POST /api/messages/conversations/:id — send a message into the thread. */

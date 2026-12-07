@@ -2,6 +2,7 @@ import { Router } from "express";
 import { UserRole } from "@buildora/shared";
 import { estimateDelivery } from "../controllers/delivery.controller";
 import { requireAuth } from "../middleware/auth";
+import { idempotent } from "../middleware/idempotency";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
 import {
@@ -51,7 +52,15 @@ marketplaceRouter.delete("/products/:id", requireAuth, seller, requireVerified, 
 // the buyer cancels their own order through the same endpoint the seller
 // fulfils it with, so gating it would trap an unverified buyer in an order
 // they can't get out of.
-marketplaceRouter.post("/orders", requireAuth, requireRole(UserRole.LAND_OWNER), createOrder);
+// Order placement and checkout accept an Idempotency-Key, so a double click or
+// a retried request places one set of orders (middleware/idempotency.ts).
+marketplaceRouter.post(
+  "/orders",
+  requireAuth,
+  requireRole(UserRole.LAND_OWNER),
+  idempotent("order-create"),
+  createOrder
+);
 marketplaceRouter.get("/orders", requireAuth, listOrders);
 marketplaceRouter.patch("/orders/:id/status", requireAuth, updateOrderStatus);
 
@@ -64,4 +73,10 @@ marketplaceRouter.post("/cart/items", requireAuth, buyer, addCartItem);
 marketplaceRouter.patch("/cart/items/:productId", requireAuth, buyer, setCartItem);
 marketplaceRouter.delete("/cart/items/:productId", requireAuth, buyer, removeCartItem);
 marketplaceRouter.delete("/cart", requireAuth, buyer, clearCart);
-marketplaceRouter.post("/cart/checkout", requireAuth, buyer, checkoutCart);
+marketplaceRouter.post(
+  "/cart/checkout",
+  requireAuth,
+  buyer,
+  idempotent("cart-checkout"),
+  checkoutCart
+);

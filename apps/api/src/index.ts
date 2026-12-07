@@ -3,6 +3,7 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { connectDb } from "./db/mongoose";
 import { attachSignaling } from "./realtime/signaling";
+import { log } from "./services/logger";
 import { startPriceCron } from "./services/priceCron";
 
 async function main() {
@@ -24,7 +25,18 @@ async function main() {
   });
 }
 
+/**
+ * A promise nobody awaited that then rejected — the fire-and-forget `notify()`
+ * calls are the likely source. Node's default prints an unstructured trace;
+ * this puts it in the same JSON stream as everything else so it can be found.
+ * It does not exit: one failed notification is not a reason to drop every
+ * open connection on the instance.
+ */
+process.on("unhandledRejection", (reason) => {
+  log.error("unhandled_rejection", { error: reason });
+});
+
 main().catch((err) => {
-  console.error("[api] Failed to start:", err);
+  log.error("startup_failed", { error: err });
   process.exit(1);
 });

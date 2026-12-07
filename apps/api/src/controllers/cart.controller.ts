@@ -172,25 +172,58 @@ export async function checkoutCart(req: Request, res: Response) {
   }
   const { deliveryAddress, phone, note, projectId } = parsed.data;
 
-  const cart = await Cart.findOne({ user: req.auth!.sub });
-  if (!cart || cart.items.length === 0) {
-    return res.status(400).json({ error: { message: "Your cart is empty" } });
+  /**
+   * Take the cart's lines and empty it in one atomic step, *before* placing
+   * anything.
+   *
+   * This used to read the cart, place the orders, then empty it. Two checkouts
+   * arriving together — a double click, a retry after a timeout — both read the
+   * full cart before either emptied it, and every line became two orders. Now
+   * only one request can take the lines; the other finds the cart already
+   * empty. (The web app also sends an Idempotency-Key, which turns its own
+   * retries into a replay of the first response — see the route.)
+   */
+  const cart = await Cart.findOneAndUpdate(
+    { user: req.auth!.sub, "items.0": { $exists: true } },
+    { $set: { items: [] } },
+    { returnDocument: "before" }
+  );
+  if (!cart) {
+    return res.status(400).json({ error: { code: "CART_EMPTY", message: "Your cart is empty" } });
   }
 
   const orders: MarketOrderShape[] = [];
-  for (const line of cart.items) {
-    const product = await Product.findOne({ _id: line.product, isActive: true });
-    if (!product) continue;
-    const doc = await placeOrderFor({
-      buyerId: req.auth!.sub,
-      product,
-      quantity: line.quantity,
-      deliveryAddress,
-      phone,
-      note,
-      projectId,
-    });
-    orders.push(toOrder(doc));
+  const lines = [...cart.items];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    try {
+      const product = await Product.findOne({ _id: line.product, isActive: true });
+      if (!product) continue;
+      const doc = await placeOrderFor({
+        buyerId: req.auth!.sub,
+        product,
+        quantity: line.quantity,
+        deliveryAddress,
+        phone,
+        note,
+        projectId,
+      });
+      orders.push(toOrder(doc));
+    } catch (err) {
+      // Put back what wasn't ordered, this line included, so a failure halfway
+      // through neither loses the rest of the cart nor re-orders what went
+      // through when the buyer tries again.
+      const unplaced = lines.slice(i).map((l) => ({
+        product: l.product,
+        quantity: l.quantity,
+        addedAt: l.addedAt,
+      }));
+      await Cart.updateOne(
+        { user: req.auth!.sub },
+        { $push: { items: { $each: unplaced } } }
+      ).catch(() => undefined);
+      throw err;
+    }
   }
 
   if (orders.length === 0) {
@@ -198,10 +231,6 @@ export async function checkoutCart(req: Request, res: Response) {
       .status(409)
       .json({ error: { message: "Everything in your cart is no longer available" } });
   }
-
-  // The cart is spent: the orders are the record now.
-  cart.items = [];
-  await cart.save();
 
   return res.status(201).json({ data: { orders, cart: await loadCart(req.auth!.sub) } });
 }

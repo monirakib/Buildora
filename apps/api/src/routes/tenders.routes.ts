@@ -11,6 +11,7 @@ import {
 import { listTenderBids, submitBid } from "../controllers/bids.controller";
 import { bidAnalysis } from "../controllers/bidAnalysis.controller";
 import { requireAuth } from "../middleware/auth";
+import { idempotent } from "../middleware/idempotency";
 import { requireVerified } from "../middleware/verified";
 import { aiDailyBudget, aiInlineLimit } from "../middleware/aiRateLimit";
 
@@ -35,7 +36,9 @@ tendersRouter.post("/:id/cancel", requireVerified, cancelTender);
 // was written ("Only verified contractors can bid on tenders") — until now
 // nothing enforced it.
 tendersRouter.get("/:id/bids", listTenderBids);
-tendersRouter.post("/:id/bids", requireVerified, submitBid);
+// A retried submit replays the first answer instead of re-running — no second
+// "a bid arrived" notification to the owner (middleware/idempotency.ts).
+tendersRouter.post("/:id/bids", requireVerified, idempotent("bid-submit"), submitBid);
 
 // The two sides of reading a bid, deliberately asymmetric:
 // - the contractor's own check answers in bands, never absolute benchmarks;

@@ -7,11 +7,14 @@ import {
   startCheckout,
 } from "../controllers/payments.controller";
 import { requireAuth } from "../middleware/auth";
+import { idempotent } from "../middleware/idempotency";
 
 export const paymentsRouter = Router();
 
 paymentsRouter.get("/config", getConfig);
-paymentsRouter.post("/checkout", requireAuth, startCheckout);
+// A double-clicked Pay button gets the same gateway session back instead of
+// opening a second one (middleware/idempotency.ts).
+paymentsRouter.post("/checkout", requireAuth, idempotent("payment-checkout"), startCheckout);
 
 /**
  * Gateway callbacks. Deliberately unauthenticated: SSLCommerz posts these from

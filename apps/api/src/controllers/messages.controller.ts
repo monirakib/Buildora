@@ -189,12 +189,45 @@ export async function getConversationMessages(req: Request, res: Response) {
     [String(b._id), b.name],
   ]);
 
-  const messages = await Message.find({ conversation: doc._id }).sort({ createdAt: 1 }).limit(200);
+  /**
+   * The newest page of the thread, or the page before `?before=<messageId>`.
+   *
+   * This used to be `sort({ createdAt: 1 }).limit(200)` — the *oldest* 200
+   * messages — so once a thread passed 200 its newest messages silently
+   * stopped appearing. Now it reads newest-first from the {conversation,
+   * createdAt} index and walks backwards with a cursor (keyset rather than
+   * page numbers, because new messages keep arriving at the front and would
+   * shift every page boundary), then returns the page oldest-first as before.
+   */
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit)) || 50));
+  const filter: Record<string, unknown> = { conversation: doc._id };
+  const before = typeof req.query.before === "string" ? req.query.before : undefined;
+  if (before) {
+    if (!isValidObjectId(before)) {
+      return res.status(400).json({ error: { message: "Invalid message cursor" } });
+    }
+    const anchor = await Message.findOne({ _id: before, conversation: doc._id }).select(
+      "createdAt"
+    );
+    if (!anchor) return res.status(400).json({ error: { message: "Invalid message cursor" } });
+    filter.$or = [
+      { createdAt: { $lt: anchor.createdAt } },
+      { createdAt: anchor.createdAt, _id: { $lt: anchor._id } },
+    ];
+  }
+
+  const page = await Message.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1);
+  const hasMore = page.length > limit;
+  const messages = page.slice(0, limit).reverse();
 
   return res.json({
     data: {
       conversation: toConversationDto(populated, me, null, 0),
       messages: messages.map((m) => toChatMessage(m, nameById.get(String(m.sender)) ?? "Unknown")),
+      // Pass `before: messages[0].id` to fetch the page above this one.
+      hasMore,
     },
   });
 }

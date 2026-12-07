@@ -1,6 +1,7 @@
 import type { AiSuggestedAction } from "@buildora/shared";
 import type { AuthPayload } from "../middleware/auth";
 import { askAi, type AiMessage, type AiToolSpec } from "./ai";
+import { log } from "./logger";
 
 /**
  * Letting the assistant look things up before it answers.
@@ -18,6 +19,14 @@ const MAX_ROUNDS = 3;
 
 /** Lookups per round, so one greedy reply can't fire off twenty queries. */
 const MAX_CALLS_PER_ROUND = 4;
+
+/**
+ * Leads every failed lookup's result, in words a model can't read as data.
+ * Exported for tests. The system prompt already says never to state a figure
+ * it didn't look up; this makes it unambiguous that nothing was looked up.
+ */
+export const LOOKUP_FAILED =
+  "LOOKUP FAILED: no data was retrieved. Do not state, estimate or imply any figure or fact this lookup would have provided.";
 
 export interface AiTool {
   spec: AiToolSpec;
@@ -89,22 +98,27 @@ export async function runAiConversation(opts: {
 
       if (result === undefined) {
         const tool = tools.find((t) => t.spec.name === name);
+        let succeeded = false;
         if (!tool) {
-          result = `There is no lookup called ${name}.`;
+          result = `${LOOKUP_FAILED} There is no lookup called ${name}.`;
         } else {
           try {
             const args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
             result = await tool.run(args, auth, actions);
+            succeeded = true;
           } catch (err) {
             // A failed lookup must never take the whole chat down with it. The
             // model reads this and apologises in prose, which is a much better
             // outcome for the user than a 502.
-            console.error(`[ai] tool ${name} failed:`, err instanceof Error ? err.message : err);
-            result = "That lookup failed. Tell the user you couldn't check it just now.";
+            log.warn("ai_tool_failed", { tool: name, error: err });
+            result = `${LOOKUP_FAILED} Tell the user you couldn't check it just now.`;
           }
         }
         seen.set(key, result);
-        usedTools.push(name);
+        // Only lookups that actually returned data count as "used": this list
+        // is shown as what the answer rests on, and a failed lookup rests
+        // nothing.
+        if (succeeded) usedTools.push(name);
       }
 
       messages.push({

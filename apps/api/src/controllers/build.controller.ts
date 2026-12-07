@@ -21,6 +21,7 @@ import { Project, type ProjectDoc } from "../models/Project";
 import { hasLiveDispute } from "./disputes.controller";
 import { ledgerProblem } from "../services/ledgerIntegrity";
 import { notify } from "../services/notifications";
+import { claimPayment, payableKey } from "../services/paymentClaims";
 import { refId } from "../utils/refId";
 import { findProjectOr404 } from "./projects.controller";
 
@@ -282,7 +283,25 @@ export async function fundMilestone(req: Request, res: Response) {
     return res.status(409).json({ error: { message: "This milestone is already funded" } });
   }
 
-  await applyMilestoneFunding(contract, milestone, parsed.data.method, parsed.data.reference);
+  // Claimed here rather than inside applyMilestoneFunding: the gateway path
+  // takes its own claim in payments.controller before calling that helper, and
+  // claiming twice for one payment would refuse the payment itself.
+  const claim = await claimPayment(payableKey("MILESTONE", milestone._id), {
+    source: "MANUAL",
+    reference: parsed.data.reference,
+    claimedBy: req.auth!.sub,
+  });
+  if (!claim) {
+    return res
+      .status(409)
+      .json({ error: { code: "ALREADY_PAID", message: "This milestone is already funded" } });
+  }
+  try {
+    await applyMilestoneFunding(contract, milestone, parsed.data.method, parsed.data.reference);
+  } catch (err) {
+    await claim.release();
+    throw err;
+  }
 
   return res.json({
     data: {

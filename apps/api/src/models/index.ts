@@ -38,6 +38,7 @@ import { EmailVerification } from "./EmailVerification";
 import { FeeRule } from "./FeeRule";
 import { FloorPlan } from "./FloorPlan";
 import { Handover } from "./Handover";
+import { IdempotencyKey } from "./IdempotencyKey";
 import { Inquiry } from "./Inquiry";
 import { InspectionTemplate } from "./InspectionTemplate";
 import { KeyRotationRun } from "./KeyRotationRun";
@@ -47,6 +48,7 @@ import { Meeting } from "./Meeting";
 import { Message } from "./Message";
 import { Milestone } from "./Milestone";
 import { Notification } from "./Notification";
+import { PaymentClaim } from "./PaymentClaim";
 import { PaymentSession } from "./PaymentSession";
 import { PermitApplication } from "./PermitApplication";
 import { Product } from "./Product";
@@ -94,6 +96,7 @@ export const allModels = [
   FeeRule,
   FloorPlan,
   Handover,
+  IdempotencyKey,
   Inquiry,
   InspectionTemplate,
   KeyRotationRun,
@@ -103,6 +106,7 @@ export const allModels = [
   Message,
   Milestone,
   Notification,
+  PaymentClaim,
   PaymentSession,
   PermitApplication,
   Product,

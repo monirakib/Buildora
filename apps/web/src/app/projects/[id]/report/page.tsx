@@ -16,6 +16,8 @@ import { getProjectBuild } from "@/lib/apiBuild";
 import { useSession } from "@/store/useSession";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { LoadError } from "@/components/ui/LoadError";
+import { describeLoadError, type LoadErrorInfo } from "@/lib/loadError";
 
 /**
  * The printable inspection report.
@@ -43,16 +45,24 @@ export default function InspectionReportPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  // A printable inspection report must never come out empty because a request
+  // failed — someone would print it and file it. Failures are shown as such.
+  const [loadError, setLoadError] = useState<LoadErrorInfo | null>(null);
+
   const load = useCallback(async () => {
     if (!token) return;
+    setLoading(true);
+    setLoadError(null);
     try {
       const [p, build] = await Promise.all([
         getProject(token, params.id),
-        getProjectBuild(token, params.id).catch(() => null),
+        getProjectBuild(token, params.id),
       ]);
       setProject(p);
       setContract(build?.contract ?? null);
       setMilestones(build?.milestones ?? []);
+    } catch (err) {
+      setLoadError(describeLoadError(err, "this report"));
     } finally {
       setLoading(false);
     }
@@ -69,6 +79,13 @@ export default function InspectionReportPage() {
 
   if (!mounted || loading) {
     return <ListSkeleton rows={3} className="p-10" />;
+  }
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-xl p-10">
+        <LoadError error={loadError} onRetry={load} />
+      </div>
+    );
   }
   if (!project) {
     return <p className="p-10 text-center text-sm text-stone-500">Project not found.</p>;

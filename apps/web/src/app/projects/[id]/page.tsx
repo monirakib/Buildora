@@ -33,6 +33,8 @@ import { getProjectTender } from "@/lib/apiTenders";
 import { getProjectBuild } from "@/lib/apiBuild";
 import { openConversation } from "@/lib/apiMessages";
 import { readPaymentNotice } from "@/lib/apiPayments";
+import { describeLoadError, type LoadErrorInfo } from "@/lib/loadError";
+import { LoadError } from "@/components/ui/LoadError";
 import { useSession } from "@/store/useSession";
 import { useRegisterAiContext } from "@/lib/useRegisterAiContext";
 import { Navbar } from "@/components/landing/Navbar";
@@ -111,7 +113,14 @@ export default function ProjectDetailPage() {
   const [pendingProposals, setPendingProposals] = useState(0);
 
   const [loading, setLoading] = useState(true);
+  // An action that failed (post, delete, advance) — shown in the header.
   const [error, setError] = useState<string | null>(null);
+  // The project itself couldn't load: the whole page is this message.
+  const [loadFailure, setLoadFailure] = useState<LoadErrorInfo | null>(null);
+  // Some phases couldn't load: named, so their tabs aren't read as "not started".
+  const [partsFailed, setPartsFailed] = useState<string[]>([]);
+  const [partsError, setPartsError] = useState<LoadErrorInfo | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   // Tell the assistant which project is open, once it has actually loaded —
   // the title is what the user sees on the chip, so registering earlier would
@@ -136,42 +145,71 @@ export default function ProjectDetailPage() {
    *
    * Each of these endpoints already existed for the individual sections; the hub
    * needs them together to draw an honest progress bar and to know which tabs
-   * are reachable. Every one is allowed to fail on its own — a project with no
-   * tender yet 404s, and that's simply "not started", not an error.
+   * are reachable. A phase that hasn't started answers 200 with `null` — that
+   * is "not started". A request that *fails* is something else, and used to be
+   * swallowed into the same `null`: a server hiccup on the contract endpoint
+   * showed the owner "No architect engaged yet" on a project with a signed,
+   * funded contract. Now each part settles on its own, a failed part keeps
+   * whatever was last known about it, and the page says which parts are
+   * missing with a Retry.
    */
   const load = useCallback(async () => {
     if (!token) return;
+    let p: Project;
     try {
-      const p = await getProject(token, params.id);
+      p = await getProject(token, params.id);
       setProject(p);
-
-      const isClient = !!user && user.id === p.owner.id;
-      const [c, s, e, t, b, proposals] = await Promise.all([
-        getProjectContract(token, params.id).catch(() => null),
-        getProjectEngagement(token, params.id).catch(() => null),
-        getEcpsApplication(token, params.id).catch(() => null),
-        getProjectTender(token, params.id).catch(() => null),
-        getProjectBuild(token, params.id).catch(() => null),
-        // Only the owner can list proposals, and only while the brief is open.
-        isClient && p.status === ProjectStatus.BRIEF_POSTED
-          ? listProjectProposals(token, params.id).catch(() => [])
-          : Promise.resolve([]),
-      ]);
-
-      setContract(c);
-      setStructural(s);
-      setEcps(e);
-      setTender(t);
-      setBuild(b?.contract ?? null);
-      setMilestones(b?.milestones ?? []);
-      setPendingProposals(proposals.length);
-      setError(null);
+      setLoadFailure(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't load the project");
-    } finally {
+      setLoadFailure(describeLoadError(err, "this project"));
       setLoading(false);
+      return;
     }
+
+    const isClient = !!user && user.id === p.owner.id;
+    const [c, s, e, t, b, proposals] = await Promise.allSettled([
+      getProjectContract(token, params.id),
+      getProjectEngagement(token, params.id),
+      getEcpsApplication(token, params.id),
+      getProjectTender(token, params.id),
+      getProjectBuild(token, params.id),
+      // Only the owner can list proposals, and only while the brief is open.
+      isClient && p.status === ProjectStatus.BRIEF_POSTED
+        ? listProjectProposals(token, params.id)
+        : Promise.resolve([]),
+    ]);
+
+    const failed: string[] = [];
+    if (c.status === "fulfilled") setContract(c.value);
+    else failed.push("design contract");
+    if (s.status === "fulfilled") setStructural(s.value);
+    else failed.push("structural engagement");
+    if (e.status === "fulfilled") setEcps(e.value);
+    else failed.push("RAJUK tracker");
+    if (t.status === "fulfilled") setTender(t.value);
+    else failed.push("tender");
+    if (b.status === "fulfilled") {
+      setBuild(b.value.contract ?? null);
+      setMilestones(b.value.milestones ?? []);
+    } else failed.push("construction schedule");
+    if (proposals.status === "fulfilled") setPendingProposals(proposals.value.length);
+    else failed.push("proposals");
+
+    setPartsFailed(failed);
+    // The first rejection says why — a network outage, a 500, a 403.
+    const firstReason = [c, s, e, t, b, proposals].find((r) => r.status === "rejected") as
+      PromiseRejectedResult | undefined;
+    setPartsError(
+      firstReason ? describeLoadError(firstReason.reason, "part of this project") : null
+    );
+    setLoading(false);
   }, [token, params.id, user]);
+
+  async function retry() {
+    setRetrying(true);
+    await load();
+    setRetrying(false);
+  }
 
   useEffect(() => {
     if (!mounted) return;
@@ -328,12 +366,14 @@ export default function ProjectDetailPage() {
     );
   }
 
-  if (error && !project) {
+  if (loadFailure && !project) {
     return (
       <div className="flex min-h-screen flex-col">
         <Navbar />
         <main className="flex-1 px-5 pt-28 pb-16 sm:px-8">
-          <p className="mx-auto max-w-xl alert alert-danger justify-center">{error}</p>
+          <div className="mx-auto max-w-xl">
+            <LoadError error={loadFailure} onRetry={retry} retrying={retrying} />
+          </div>
         </main>
       </div>
     );
@@ -467,6 +507,16 @@ export default function ProjectDetailPage() {
             )}
 
             {error && <p className="alert alert-danger">{error}</p>}
+            {partsError && partsFailed.length > 0 && (
+              <LoadError
+                error={{
+                  ...partsError,
+                  message: `Couldn't load the ${partsFailed.join(", ")}. ${partsError.message} Progress and tabs below may be incomplete until it loads.`,
+                }}
+                onRetry={retry}
+                retrying={retrying}
+              />
+            )}
           </header>
 
           <ProjectTabs tabs={tabDescriptors} current={tab} onSelect={selectTab} />
@@ -521,12 +571,14 @@ export default function ProjectDetailPage() {
                     {(isOwner || isAssignedArchitect) && project.architect && (
                       <DesignStudioCard project={project} token={token} />
                     )}
-                    {!contract && project.status !== ProjectStatus.BRIEF_POSTED && (
-                      <EmptyTab
-                        title="No architect engaged yet"
-                        body="Post your brief to start receiving proposals from verified architects."
-                      />
-                    )}
+                    {!contract &&
+                      !partsFailed.includes("design contract") &&
+                      project.status !== ProjectStatus.BRIEF_POSTED && (
+                        <EmptyTab
+                          title="No architect engaged yet"
+                          body="Post your brief to start receiving proposals from verified architects."
+                        />
+                      )}
                   </>
                 )}
 
@@ -589,12 +641,16 @@ export default function ProjectDetailPage() {
                         onChanged={load}
                       />
                     )}
-                    {!tender && !build && !isOwner && (
-                      <EmptyTab
-                        title="Nothing to show yet"
-                        body="Bidding hasn't opened on this project."
-                      />
-                    )}
+                    {!tender &&
+                      !build &&
+                      !isOwner &&
+                      !partsFailed.includes("tender") &&
+                      !partsFailed.includes("construction schedule") && (
+                        <EmptyTab
+                          title="Nothing to show yet"
+                          body="Bidding hasn't opened on this project."
+                        />
+                      )}
                   </>
                 )}
 

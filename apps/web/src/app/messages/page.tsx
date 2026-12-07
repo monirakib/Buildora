@@ -13,7 +13,12 @@ import {
   type MessageCreatedEvent,
 } from "@buildora/shared";
 import { listRecentCalls } from "@/lib/apiCalls";
-import { getConversationMessages, listConversations, sendMessage } from "@/lib/apiMessages";
+import {
+  getConversationMessages,
+  listConversations,
+  mergeMessages,
+  sendMessage,
+} from "@/lib/apiMessages";
 import { useCall } from "@/store/useCall";
 import { onAppEvent } from "@/store/useNotifications";
 import { useSession } from "@/store/useSession";
@@ -165,6 +170,12 @@ function MessagesInner() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  // Whether the open thread has messages above the ones loaded; null until
+  // the first page answers.
+  const [hasEarlier, setHasEarlier] = useState<boolean | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const openThreadRef = useRef(activeId);
+  openThreadRef.current = activeId;
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -186,16 +197,43 @@ function MessagesInner() {
     }
   }, [token]);
 
+  /**
+   * The newest page of the open thread. Merged into what is already on screen
+   * rather than replacing it: the poll below re-runs this, and replacing would
+   * throw away any earlier pages the user scrolled back to load. `hasMore` is
+   * only taken from the first load — later polls know nothing about what lies
+   * above the earlier pages.
+   */
   const loadThread = useCallback(async () => {
     if (!token || !activeId) return;
     try {
       const data = await getConversationMessages(token, activeId);
+      // A slow answer for a thread the user has since left must not be
+      // merged into the one they're reading now.
+      if (openThreadRef.current !== activeId) return;
       setActive(data.conversation);
-      setMessages(data.messages);
+      setMessages((list) => mergeMessages(list, data.messages));
+      setHasEarlier((known) => known ?? data.hasMore);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load the conversation");
     }
   }, [token, activeId]);
+
+  /** The page above the oldest message shown. */
+  async function loadEarlier() {
+    if (!token || !activeId || messages.length === 0) return;
+    setLoadingEarlier(true);
+    try {
+      const data = await getConversationMessages(token, activeId, messages[0]!.id);
+      if (openThreadRef.current !== activeId) return;
+      setMessages((list) => mergeMessages(list, data.messages));
+      setHasEarlier(data.hasMore);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't load earlier messages");
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   // Recent calls across all conversations; the thread filters to the open peer.
   const loadCalls = useCallback(async () => {
@@ -245,9 +283,11 @@ function MessagesInner() {
   }, [mounted, token, activeId, loadInbox]);
 
   useEffect(() => {
+    // A different thread starts from nothing — merging would mix two threads.
+    setMessages([]);
+    setHasEarlier(null);
     if (!mounted || !token || !activeId) {
       setActive(null);
-      setMessages([]);
       return;
     }
     loadThread();
@@ -266,10 +306,13 @@ function MessagesInner() {
     if (callPhase === "idle") loadCalls();
   }, [callPhase, loadCalls]);
 
-  // Keep the newest entry in view (messages or calls).
+  // Keep the newest entry in view (messages or calls). Keyed on the newest
+  // message rather than the count, so loading *earlier* messages above doesn't
+  // yank the reader back down to the bottom.
+  const newestMessageId = messages.at(-1)?.id;
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, calls.length]);
+  }, [newestMessageId, calls.length]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -416,6 +459,18 @@ function MessagesInner() {
                   </header>
 
                   <div className="flex-1 overflow-y-auto p-4">
+                    {hasEarlier && (
+                      <div className="mb-3 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={loadEarlier}
+                          disabled={loadingEarlier}
+                          className="rounded-full btn-secondary px-4 py-1.5 text-xs disabled:opacity-60"
+                        >
+                          {loadingEarlier ? "Loading…" : "Load earlier messages"}
+                        </button>
+                      </div>
+                    )}
                     <div className="flex flex-col gap-2">
                       {/* Messages and call-log entries, merged into one timeline
                           by time so calls appear inline where they happened. */}

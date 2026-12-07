@@ -21,6 +21,15 @@ next-env.d.ts
 # Logs
 *.log
 
+# Database backups (infra/backup). They hold every user's personal data and
+# belong outside the repo — backup.sh refuses to write inside it — so these
+# only catch an archive copied in by hand.
+*.archive.gz
+*.archive.gz.enc
+*.archive.gz.enc.sha256
+buildora-*.manifest.json
+buildora-backups/
+
 # OS / editor
 .DS_Store
 Thumbs.db

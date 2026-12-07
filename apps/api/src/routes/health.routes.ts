@@ -1,7 +1,10 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import { APP_NAME } from "@buildora/shared";
+import { APP_NAME, UserRole } from "@buildora/shared";
+import { requireAuth } from "../middleware/auth";
+import { requireRole } from "../middleware/roles";
 import { EMBEDDING_MODEL, embeddingModelState } from "../services/embeddings";
+import { metricsSnapshot } from "../services/metrics";
 import { lastSuccessfulRun } from "../services/priceRefresh";
 
 export const healthRouter = Router();
@@ -71,4 +74,16 @@ healthRouter.get("/", async (_req, res) => {
       heapUsed: Math.round(memory.heapUsed / 1_048_576),
     },
   });
+});
+
+/**
+ * GET /api/health/metrics — response times, error counts and slow queries for
+ * this process since it started (services/metrics.ts).
+ *
+ * Admin only, unlike the endpoint above: the route list and its timings are a
+ * map of the API and of where it is weakest, which is not something to hand
+ * an anonymous caller.
+ */
+healthRouter.get("/metrics", requireAuth, requireRole(UserRole.ADMIN), (_req, res) => {
+  res.json({ data: metricsSnapshot() });
 });

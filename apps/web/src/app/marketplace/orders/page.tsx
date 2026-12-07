@@ -1,10 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { OrderStatus, PaymentPurpose, UserRole, type MarketOrder } from "@buildora/shared";
+import {
+  OrderStatus,
+  PaymentPurpose,
+  UserRole,
+  type MarketOrder,
+  type PageInfo,
+} from "@buildora/shared";
 import { listOrders, updateOrderStatus } from "@/lib/apiMarket";
+import { describeLoadError, type LoadErrorInfo } from "@/lib/loadError";
+import { LoadError, LoadMore } from "@/components/ui/LoadError";
 import { useSession } from "@/store/useSession";
 import { Navbar } from "@/components/landing/Navbar";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -34,7 +42,12 @@ export default function MarketOrdersPage() {
   const token = useSession((s) => s.token);
 
   const [orders, setOrders] = useState<MarketOrder[]>([]);
+  const [pagination, setPagination] = useState<PageInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Loading the list failing is kept apart from an action failing: the first
+  // must never look like "no orders yet", the second shows above the list.
+  const [loadError, setLoadError] = useState<LoadErrorInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -49,6 +62,31 @@ export default function MarketOrdersPage() {
   const isBuyer = user?.role === UserRole.LAND_OWNER;
   const isSeller = user?.role === UserRole.SUPPLIER || user?.role === UserRole.CONTRACTOR;
 
+  /** Page 1 replaces the list; later pages append, skipping any already shown. */
+  const load = useCallback(
+    async (page: number) => {
+      if (!token) return;
+      if (page === 1) setLoading(true);
+      else setLoadingMore(true);
+      setLoadError(null);
+      try {
+        const result = await listOrders(token, page);
+        setOrders((list) => {
+          if (page === 1) return result.orders;
+          const seen = new Set(list.map((o) => o.id));
+          return [...list, ...result.orders.filter((o) => !seen.has(o.id))];
+        });
+        setPagination(result.pagination);
+      } catch (err) {
+        setLoadError(describeLoadError(err, "your orders"));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [token]
+  );
+
   useEffect(() => {
     if (!mounted) return;
     if (!user) {
@@ -56,16 +94,8 @@ export default function MarketOrdersPage() {
       return;
     }
     if (!token || (!isBuyer && !isSeller)) return;
-    (async () => {
-      try {
-        setOrders(await listOrders(token));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't load orders");
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [mounted, user, token, isBuyer, isSeller, router]);
+    load(1);
+  }, [mounted, user, token, isBuyer, isSeller, router, load]);
 
   // Which order is mid-confirmation, and the promise being typed for it.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -179,6 +209,8 @@ export default function MarketOrdersPage() {
 
           {loading ? (
             <ListSkeleton rows={3} className="mt-8" />
+          ) : loadError && orders.length === 0 ? (
+            <LoadError error={loadError} onRetry={() => load(1)} className="mt-8" />
           ) : orders.length === 0 ? (
             <EmptyState
               className="mt-8"
@@ -357,6 +389,20 @@ export default function MarketOrdersPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {!loading && loadError && orders.length > 0 && (
+            <LoadError
+              error={loadError}
+              onRetry={() => load((pagination?.page ?? 0) + 1)}
+              className="mt-6"
+            />
+          )}
+          {!loading && !loadError && pagination?.hasMore && (
+            <LoadMore
+              loading={loadingMore}
+              remaining={pagination.total - orders.length}
+              onClick={() => load(pagination.page + 1)}
+            />
           )}
         </div>
       </main>

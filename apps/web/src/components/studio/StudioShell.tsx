@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { StudioDesign, StudioLoadResult, StudioVersionSummary } from "@buildora/shared";
 import { deleteFloorPlan, listFloorPlans, saveFloorPlan } from "@/lib/apiFloorPlans";
 import {
@@ -14,7 +15,16 @@ import { studioFloorToPlanInput, type StudioMirrorFloor } from "@/lib/studioToFl
 import type { ThemeMode } from "@/lib/frames";
 import { useSession } from "@/store/useSession";
 import { useTheme } from "@/store/useTheme";
+import { bridgeTouchToMouse, supportsWebGL2 } from "./touchBridge";
 import "./design3d.css";
+// Small screens, touch and the failure states — layered on top of the
+// original's stylesheet rather than edited into it.
+import "./design3d.mobile.css";
+
+interface StudioFailure {
+  kind: "load" | "webgl" | "boot";
+  message: string;
+}
 
 /**
  * The BD Design Studio's markup, as JSX.
@@ -31,7 +41,15 @@ import "./design3d.css";
  */
 export function StudioShell({ projectId }: { projectId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Why the studio couldn't open, if it couldn't. Each kind has its own way
+  // back: a failed design fetch is retried in place; an engine that failed to
+  // start needs a full reload, because it may have attached listeners to the
+  // window before it threw and only a reload is guaranteed to clear them.
+  const [failure, setFailure] = useState<StudioFailure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // The GPU dropped the 3D view's context (driver reset, memory pressure,
+  // a backgrounded tab on mobile). three.js tries to restore it on its own.
+  const [contextLost, setContextLost] = useState(false);
 
   /**
    * The studio is a viewport-filling tool and the page behind it is not meant
@@ -49,6 +67,8 @@ export function StudioShell({ projectId }: { projectId: string }) {
   useEffect(() => {
     let dispose: (() => void) | undefined;
     let cancelled = false;
+    const cleanups: (() => void)[] = [];
+    setFailure(null);
 
     (async () => {
       // Loaded *before* the engine starts, for a reason worth stating: the
@@ -61,37 +81,125 @@ export function StudioShell({ projectId }: { projectId: string }) {
         seed = await loadStudio(projectId);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not open this project's design.");
+          setFailure({
+            kind: "load",
+            message: err instanceof Error ? err.message : "Could not open this project's design.",
+          });
         }
         return;
       }
       if (cancelled || !rootRef.current) return;
 
-      // Dynamic, so three.js and the engine ship with this route alone and not
-      // with every other page in the app.
-      const { boot } = await import("./design3dEngine");
-      if (cancelled || !rootRef.current) return;
+      if (!supportsWebGL2()) {
+        setFailure({
+          kind: "webgl",
+          message:
+            "This browser or device can't run the 3D studio (it needs WebGL 2). Your design is safe. Try an up-to-date Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is turned on.",
+        });
+        return;
+      }
 
-      dispose = boot({
-        root: rootRef.current,
-        api: makeApi(projectId),
-        canEdit: seed.canEdit,
-        seed,
-      });
+      try {
+        // Dynamic, so three.js and the engine ship with this route alone and
+        // not with every other page in the app.
+        const { boot } = await import("./design3dEngine");
+        if (cancelled || !rootRef.current) return;
+
+        dispose = boot({
+          root: rootRef.current,
+          api: makeApi(projectId),
+          canEdit: seed.canEdit,
+          seed,
+        });
+      } catch (err) {
+        // The engine (or its chunk) failed to start. Nothing was drawn and
+        // nothing was saved, so the design is untouched.
+        console.error("[studio] failed to start", err);
+        if (!cancelled) {
+          setFailure({
+            kind: "boot",
+            message:
+              "The 3D engine couldn't start on this device. Nothing was changed in your design. Reloading usually fixes it; if it doesn't, try another browser.",
+          });
+        }
+        return;
+      }
+
+      const root = rootRef.current;
+      const canvas3d = root.querySelector<HTMLCanvasElement>("#c3d");
+      if (canvas3d) {
+        const lost = () => setContextLost(true);
+        const restored = () => setContextLost(false);
+        canvas3d.addEventListener("webglcontextlost", lost);
+        canvas3d.addEventListener("webglcontextrestored", restored);
+        cleanups.push(() => {
+          canvas3d.removeEventListener("webglcontextlost", lost);
+          canvas3d.removeEventListener("webglcontextrestored", restored);
+        });
+      }
+      const canvas2d = root.querySelector<HTMLCanvasElement>("#c2d");
+      if (canvas2d) cleanups.push(bridgeTouchToMouse(canvas2d));
     })();
 
     return () => {
       cancelled = true;
+      for (const clean of cleanups) clean();
       dispose?.();
     };
-  }, [projectId]);
+  }, [projectId, attempt]);
 
   return (
     <div id="bds-root" ref={rootRef}>
       <div className="boot" id="boot">
-        <div className="spin" style={{ width: "22px", height: "22px", borderWidth: "3px" }}></div>
-        <div id="bootMsg">{error ?? "Loading the 3D engine…"}</div>
+        {failure ? (
+          // Buildora addition: a failure says what happened and offers a way
+          // out, instead of leaving the loading message up forever.
+          <div className="boot-error" role="alert">
+            <h2>
+              {failure.kind === "load"
+                ? "Couldn't open this design"
+                : failure.kind === "webgl"
+                  ? "3D isn't available here"
+                  : "The 3D studio didn't start"}
+            </h2>
+            <p>{failure.message}</p>
+            <div className="boot-actions">
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() =>
+                  failure.kind === "load"
+                    ? setAttempt((n) => n + 1)
+                    : window.location.reload()
+                }
+              >
+                Try again
+              </button>
+              <Link href={`/projects/${projectId}`} className="btn">
+                Back to the project
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="spin" style={{ width: "22px", height: "22px", borderWidth: "3px" }}></div>
+            <div id="bootMsg">Loading the 3D engine…</div>
+          </>
+        )}
       </div>
+
+      {/* Buildora addition: shown while the GPU has dropped the 3D view. The
+          design itself lives in memory and on the server, not on the GPU, so
+          nothing is lost — and a reload saves first (the engine flushes on
+          pagehide). */}
+      {contextLost && (
+        <div className="gl-lost" role="status">
+          <span>The 3D view lost its graphics context. It usually recovers in a moment.</span>
+          <button type="button" className="btn sm" onClick={() => window.location.reload()}>
+            Reload studio
+          </button>
+        </div>
+      )}
 
       <div id="app">
 

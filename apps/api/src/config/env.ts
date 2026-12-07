@@ -199,6 +199,23 @@ const envSchema = z.object({
     .string()
     .default("true")
     .transform((v) => v !== "false"),
+  // Observability — see services/logger.ts, middleware/requestLog.ts and
+  // db/slowQuery.ts. Everything goes to stdout as one JSON object per line,
+  // which is what Render's log viewer already collects, so there is no service
+  // to sign up for. A request or a database command slower than these
+  // thresholds is logged with its timing; anything faster is only counted.
+  // 500 ms for a query is generous on purpose: the free Atlas tier sits an
+  // ocean away from the API, and a threshold that fires on ordinary round
+  // trips would bury the queries that are genuinely slow.
+  SLOW_QUERY_MS: z.coerce.number().int().positive().default(500),
+  SLOW_REQUEST_MS: z.coerce.number().int().positive().default(1500),
+  // Set true to log every request, not just failures and slow ones. Off by
+  // default because the free instance's log retention is short and a busy
+  // poll loop would push the interesting lines out of it.
+  LOG_ALL_REQUESTS: z
+    .string()
+    .default("false")
+    .transform((v) => v === "true"),
   // Supervisor account created by `pnpm seed:admin` (see scripts/seed-admin.ts).
   ADMIN_NAME: z.string().default("Platform Supervisor"),
   ADMIN_USERNAME: z.string().default("supervisor"),

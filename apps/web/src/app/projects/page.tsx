@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserRole, type Project } from "@buildora/shared";
-import { listMyProjects } from "@/lib/apiProjects";
+import { UserRole, type PageInfo, type Project } from "@buildora/shared";
+import { listMyProjectsPage } from "@/lib/apiProjects";
+import { describeLoadError, type LoadErrorInfo } from "@/lib/loadError";
+import { LoadError, LoadMore } from "@/components/ui/LoadError";
 import { useSession } from "@/store/useSession";
 import { Navbar } from "@/components/landing/Navbar";
 import { Stagger } from "@/components/Stagger";
@@ -18,7 +20,6 @@ import { surfaceClass, surfaceHoverClass } from "@/components/ui/surface";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListSkeleton } from "@/components/ui/Skeleton";
-import { Alert } from "@/components/ui/Alert";
 import { ArrowRight, FolderKanban, Plus } from "lucide-react";
 import { imageAt } from "@/lib/imageUrl";
 
@@ -30,11 +31,42 @@ export default function ProjectsPage() {
   const token = useSession((s) => s.token);
 
   const [projects, setProjects] = useState<Project[]>([]);
+  const [pagination, setPagination] = useState<PageInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<LoadErrorInfo | null>(null);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  /**
+   * Page 1 replaces the list, later pages append to it. A failure is kept as
+   * an error rather than becoming an empty list, so "no projects yet" is only
+   * ever shown when the server actually said so.
+   */
+  const load = useCallback(
+    async (page: number) => {
+      if (!token) return;
+      if (page === 1) setLoading(true);
+      else setLoadingMore(true);
+      setError(null);
+      try {
+        const result = await listMyProjectsPage(token, page);
+        setProjects((list) => {
+          if (page === 1) return result.projects;
+          const seen = new Set(list.map((p) => p.id));
+          return [...list, ...result.projects.filter((p) => !seen.has(p.id))];
+        });
+        setPagination(result.pagination);
+      } catch (err) {
+        setError(describeLoadError(err, "your projects"));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [token]
+  );
 
   useEffect(() => {
     if (!mounted) return;
@@ -42,16 +74,8 @@ export default function ProjectsPage() {
       router.replace("/auth");
       return;
     }
-    (async () => {
-      try {
-        setProjects(await listMyProjects(token));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't load your projects");
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [mounted, user, token, router]);
+    load(1);
+  }, [mounted, user, token, router, load]);
 
   const isLandOwner = user?.role === UserRole.LAND_OWNER;
 
@@ -82,8 +106,8 @@ export default function ProjectsPage() {
           <div className="mt-8">
             {loading ? (
               <ListSkeleton rows={3} />
-            ) : error ? (
-              <Alert>{error}</Alert>
+            ) : error && projects.length === 0 ? (
+              <LoadError error={error} onRetry={() => load(1)} />
             ) : projects.length === 0 ? (
               <EmptyState
                 icon={<FolderKanban className="h-7 w-7" />}
@@ -156,6 +180,21 @@ export default function ProjectsPage() {
                   </li>
                 ))}
               </Stagger>
+            )}
+            {/* A failed "show more" keeps what's already on screen. */}
+            {!loading && error && projects.length > 0 && (
+              <LoadError
+                error={error}
+                onRetry={() => load((pagination?.page ?? 0) + 1)}
+                className="mt-6"
+              />
+            )}
+            {!loading && !error && pagination?.hasMore && (
+              <LoadMore
+                loading={loadingMore}
+                remaining={pagination.total - projects.length}
+                onClick={() => load(pagination.page + 1)}
+              />
             )}
           </div>
         </div>

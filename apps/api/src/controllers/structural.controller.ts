@@ -26,6 +26,7 @@ import {
 import { User } from "../models/User";
 import { hasLiveDispute } from "./disputes.controller";
 import { notify, preview } from "../services/notifications";
+import { claimPayment, payableKey } from "../services/paymentClaims";
 
 /**
  * Structural engineering engagements.
@@ -352,6 +353,19 @@ export async function fundEscrow(req: Request, res: Response) {
       .json({ error: { message: parsed.error.issues[0]?.message ?? "Invalid input" } });
   }
 
+  // The status check above is a read; two submits can both pass it. The claim
+  // is the write only one of them can make (services/paymentClaims.ts).
+  const claim = await claimPayment(payableKey("STRUCTURAL_ESCROW", doc._id), {
+    source: "MANUAL",
+    reference: parsed.data.reference,
+    claimedBy: req.auth!.sub,
+  });
+  if (!claim) {
+    return res
+      .status(409)
+      .json({ error: { code: "ALREADY_PAID", message: "This engagement is already funded" } });
+  }
+
   doc.payments.push({
     kind: PaymentKind.ESCROW_DEPOSIT,
     amountBdt: doc.feeBdt,
@@ -360,7 +374,12 @@ export async function fundEscrow(req: Request, res: Response) {
     at: new Date(),
   });
   doc.status = StructuralStatus.DRAWINGS_IN_PROGRESS;
-  await doc.save();
+  try {
+    await doc.save();
+  } catch (err) {
+    await claim.release();
+    throw err;
+  }
 
   await notify(idOf(doc.engineer), {
     type: NotificationType.PAYMENT,

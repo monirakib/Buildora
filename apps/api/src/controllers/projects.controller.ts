@@ -13,6 +13,7 @@ import {
 import { Project, type ProjectDoc } from "../models/Project";
 import { Proposal } from "../models/Proposal";
 import { refreshEstimate } from "../services/estimateLadder";
+import { pageInfo, parsePage } from "../utils/pagination";
 
 const latLngSchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
@@ -276,7 +277,19 @@ export async function listMyProjects(req: Request, res: Response) {
           ? { contractor: req.auth!.sub }
           : { architect: req.auth!.sub };
 
-  const docs = await Project.find(filter).sort({ createdAt: -1 }).populate(withRefs);
+  // Paged, newest first. The default page is large because this list also
+  // feeds pickers (the cart's "deliver to which build?") that want every
+  // project an owner realistically has; the cap stops one call reading
+  // an unbounded collection.
+  const paging = parsePage(req.query, { defaultSize: 50, maxSize: 100 });
+  const [docs, total] = await Promise.all([
+    Project.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(paging.skip)
+      .limit(paging.pageSize)
+      .populate(withRefs),
+    Project.countDocuments(filter),
+  ]);
 
   // One aggregate for all pending-proposal counts instead of a query per project.
   const counts = new Map<string, number>();
@@ -298,6 +311,7 @@ export async function listMyProjects(req: Request, res: Response) {
       projects: docs.map((d) =>
         toProjectDto(d, { pendingProposals: counts.get(d._id.toString()) ?? 0 })
       ),
+      pagination: pageInfo(paging, total),
     },
   });
 }

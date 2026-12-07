@@ -5,7 +5,9 @@ import helmet from "helmet";
 import { allowedOrigins } from "./config/origins";
 import { REFRESH_HEADER } from "./middleware/csrf";
 import { errorHandler, notFoundHandler } from "./middleware/error";
+import { IDEMPOTENCY_HEADER } from "./middleware/idempotency";
 import { rateLimit } from "./middleware/rateLimit";
+import { requestLog } from "./middleware/requestLog";
 import { apiRouter } from "./routes";
 
 export function createApp() {
@@ -25,6 +27,11 @@ export function createApp() {
    */
   app.set("trust proxy", 1);
 
+  // First, so the timing covers everything below it — including requests the
+  // rate limiter or CORS turns away — and so the request id exists before any
+  // handler can fail.
+  app.use(requestLog);
+
   app.use(helmet());
   // The allowlist is a function rather than a string so more than one origin
   // can be permitted. `credentials: true` is what actually lets the browser
@@ -43,7 +50,11 @@ export function createApp() {
       // Named explicitly so the preflight for a refresh call succeeds — and so
       // that it only succeeds for the origins above, which is what makes this
       // header usable as a CSRF guard.
-      allowedHeaders: ["Content-Type", "Authorization", REFRESH_HEADER],
+      // Idempotency-Key lets the web app retry a payment, order or bid without
+      // it happening twice — see middleware/idempotency.ts.
+      allowedHeaders: ["Content-Type", "Authorization", REFRESH_HEADER, IDEMPOTENCY_HEADER],
+      // Readable by the browser so an error screen can quote it.
+      exposedHeaders: ["X-Request-Id"],
     })
   );
   // A fully drawn floor plan is by far the largest body this API accepts: at the

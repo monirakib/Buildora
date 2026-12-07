@@ -2,11 +2,12 @@ import type {
   Bid,
   BidAnalysis,
   BidComparison,
+  PageInfo,
   Tender,
   TenderItem,
   TenderStatus,
 } from "@buildora/shared";
-import { request } from "./api";
+import { idempotencyHeader, request } from "./api";
 
 /** Small helper — every call in this module is authenticated. */
 function authed(token: string) {
@@ -104,12 +105,16 @@ export const publishTender = (token: string, id: string) => tenderAction(token, 
 export const closeTender = (token: string, id: string) => tenderAction(token, id, "close");
 export const cancelTender = (token: string, id: string) => tenderAction(token, id, "cancel");
 
-/** GET /api/tenders — the contractor's board of open tenders. */
-export async function listOpenTenders(token: string): Promise<BoardTender[]> {
-  const res = await request<{ data: { tenders: BoardTender[] } }>("/api/tenders", {
-    headers: authed(token),
-  });
-  return res.data.tenders;
+/** GET /api/tenders — one page of the contractor's board, closing soonest first. */
+export async function listOpenTenders(
+  token: string,
+  page = 1
+): Promise<{ tenders: BoardTender[]; pagination: PageInfo }> {
+  const res = await request<{ data: { tenders: BoardTender[]; pagination: PageInfo } }>(
+    `/api/tenders?page=${page}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 /** GET /api/tenders/:id — one tender, as this caller may see it. */
@@ -149,11 +154,19 @@ export interface BidInput {
   coverLetter?: string;
 }
 
-/** POST /api/tenders/:id/bids — submit or revise a sealed bid. */
-export async function submitBid(token: string, tenderId: string, input: BidInput): Promise<Bid> {
+/**
+ * POST /api/tenders/:id/bids — submit or revise a sealed bid. Pass the same
+ * `idempotencyKey` for every retry of one submission.
+ */
+export async function submitBid(
+  token: string,
+  tenderId: string,
+  input: BidInput,
+  idempotencyKey?: string
+): Promise<Bid> {
   const res = await request<{ data: { bid: Bid } }>(`/api/tenders/${tenderId}/bids`, {
     method: "POST",
-    headers: authed(token),
+    headers: { ...authed(token), ...idempotencyHeader(idempotencyKey) },
     body: JSON.stringify(input),
   });
   return res.data.bid;
@@ -166,12 +179,16 @@ export interface MyBid extends Bid {
   tenderDeadlineAt?: string;
 }
 
-/** GET /api/bids/mine — the contractor's bid history. */
-export async function listMyBids(token: string): Promise<MyBid[]> {
-  const res = await request<{ data: { bids: MyBid[] } }>("/api/bids/mine", {
-    headers: authed(token),
-  });
-  return res.data.bids;
+/** GET /api/bids/mine — one page of the contractor's bid history, newest first. */
+export async function listMyBids(
+  token: string,
+  page = 1
+): Promise<{ bids: MyBid[]; pagination: PageInfo }> {
+  const res = await request<{ data: { bids: MyBid[]; pagination: PageInfo } }>(
+    `/api/bids/mine?page=${page}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 async function bidAction(

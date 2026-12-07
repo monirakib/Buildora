@@ -1,6 +1,7 @@
 import type {
   Contract,
   EcpsApplication,
+  PageInfo,
   Paginated,
   PlotLocation,
   Project,
@@ -61,12 +62,26 @@ export async function createProject(token: string, input: BriefInput): Promise<P
   return res.data.project;
 }
 
-/** GET /api/projects/mine — own projects (owner) or assigned projects (professional). */
+/**
+ * GET /api/projects/mine — own projects (owner) or assigned projects
+ * (professional), newest first. This is the first page (up to 50), which is
+ * what the pickers that call it need; the projects page itself pages through
+ * with `listMyProjectsPage`.
+ */
 export async function listMyProjects(token: string): Promise<Project[]> {
-  const res = await request<{ data: { projects: Project[] } }>("/api/projects/mine", {
-    headers: authed(token),
-  });
-  return res.data.projects;
+  return (await listMyProjectsPage(token, 1)).projects;
+}
+
+/** One page of GET /api/projects/mine, with the paging info. */
+export async function listMyProjectsPage(
+  token: string,
+  page: number
+): Promise<{ projects: Project[]; pagination: PageInfo }> {
+  const res = await request<{ data: { projects: Project[]; pagination: PageInfo } }>(
+    `/api/projects/mine?page=${page}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 /** GET /api/projects/briefs — open briefs for professionals to browse. */

@@ -16,6 +16,7 @@ import { Project } from "../models/Project";
 import { Proposal, type ProposalDoc } from "../models/Proposal";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
+import { pageInfo, parsePage } from "../utils/pagination";
 import { findProjectOr404 } from "./projects.controller";
 
 const createProposalSchema = z.object({
@@ -155,12 +156,25 @@ export async function listProjectProposals(req: Request, res: Response) {
   return res.json({ data: { proposals: docs.map(toProposalDto) } });
 }
 
-/** GET /api/proposals/mine — an architect's proposals across all briefs. */
+/**
+ * GET /api/proposals/mine — an architect's proposals across all briefs, newest
+ * first, a page at a time (`?page=&pageSize=`). Unlike a brief's own proposal
+ * list this one grows for as long as the architect uses the platform.
+ */
 export async function listMyProposals(req: Request, res: Response) {
-  const docs = await Proposal.find({ architect: req.auth!.sub })
-    .sort({ createdAt: -1 })
-    .populate(withRefs);
-  return res.json({ data: { proposals: docs.map(toProposalDto) } });
+  const filter = { architect: req.auth!.sub };
+  const paging = parsePage(req.query, { defaultSize: 20, maxSize: 50 });
+  const [docs, total] = await Promise.all([
+    Proposal.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(paging.skip)
+      .limit(paging.pageSize)
+      .populate(withRefs),
+    Proposal.countDocuments(filter),
+  ]);
+  return res.json({
+    data: { proposals: docs.map(toProposalDto), pagination: pageInfo(paging, total) },
+  });
 }
 
 /** Loads a proposal by id or answers 404; returns null after replying. */

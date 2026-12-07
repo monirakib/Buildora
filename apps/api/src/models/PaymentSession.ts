@@ -42,6 +42,15 @@ export interface PaymentSessionDoc extends LedgerProtected {
   /** Set the moment settlement runs. Nothing settles twice — see above. */
   appliedAt?: Date;
   paidAt?: Date;
+  /**
+   * Set when the gateway took this money but the item had already been paid —
+   * two sessions opened in two tabs and both completed, say. Settlement refuses
+   * to credit the item twice, so this session's money is owed back to the
+   * payer and has to be refunded through the SSLCommerz merchant panel.
+   */
+  needsRefund?: boolean;
+  /** Why settlement did not apply this payment, for whoever reconciles it. */
+  settlementNote?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,8 +77,23 @@ const paymentSessionSchema = new Schema<PaymentSessionDoc>(
     returnPath: { type: String, required: true, trim: true },
     appliedAt: { type: Date },
     paidAt: { type: Date },
+    needsRefund: { type: Boolean },
+    settlementNote: { type: String, trim: true, maxlength: 300 },
   },
   { timestamps: true }
+);
+
+/**
+ * One gateway validation pays for one session. SSLCommerz issues a `val_id`
+ * per completed payment; a second session presenting the same one is a replay
+ * of money that has already been counted, and the database refuses it.
+ *
+ * Partial, so the many sessions that never got a `val_id` (abandoned, failed,
+ * cancelled) don't all collide on "missing".
+ */
+paymentSessionSchema.index(
+  { valId: 1 },
+  { unique: true, partialFilterExpression: { valId: { $type: "string" } } }
 );
 
 /**

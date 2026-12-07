@@ -15,6 +15,7 @@ import { MarketOrder } from "../models/MarketOrder";
 import { Product } from "../models/Product";
 import { notify } from "../services/notifications";
 import { placeOrderFor } from "../services/orders";
+import { pageInfo, parsePage } from "../utils/pagination";
 
 /* ---------- Shapes sent to the client ---------- */
 
@@ -131,12 +132,14 @@ export async function listProducts(req: Request, res: Response) {
   // Newest first unless the buyer asks for a price order. Ties on price fall
   // back to newest so the order is stable between pages.
   const sortParam = String(req.query.sort ?? "newest");
+  // `_id` last, so listings seeded in the same millisecond can't swap places
+  // between page requests.
   const sort: Record<string, 1 | -1> =
     sortParam === "price_asc"
-      ? { priceBdt: 1, createdAt: -1 }
+      ? { priceBdt: 1, createdAt: -1, _id: -1 }
       : sortParam === "price_desc"
-        ? { priceBdt: -1, createdAt: -1 }
-        : { createdAt: -1 };
+        ? { priceBdt: -1, createdAt: -1, _id: -1 }
+        : { createdAt: -1, _id: -1 };
 
   const [docs, total, dearest] = await Promise.all([
     Product.find(filter)
@@ -279,15 +282,23 @@ export async function createOrder(req: Request, res: Response) {
  */
 export async function listOrders(req: Request, res: Response) {
   const isBuyer = req.auth!.role === UserRole.LAND_OWNER;
-  const docs = await MarketOrder.find(
-    isBuyer ? { buyer: req.auth!.sub } : { seller: req.auth!.sub }
-  )
-    .sort({ createdAt: -1 })
-    .populate([
-      { path: "buyer", select: "name phone" },
-      { path: "seller", select: "name profile.company" },
-    ]);
-  return res.json({ data: { orders: docs.map(toOrder) } });
+  const filter = isBuyer ? { buyer: req.auth!.sub } : { seller: req.auth!.sub };
+  // A page at a time (`?page=&pageSize=`): a busy supplier's order history
+  // only ever grows. Cart checkout creates several orders in one instant, so
+  // `_id` breaks the createdAt ties and keeps page boundaries stable.
+  const paging = parsePage(req.query, { defaultSize: 20, maxSize: 50 });
+  const [docs, total] = await Promise.all([
+    MarketOrder.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(paging.skip)
+      .limit(paging.pageSize)
+      .populate([
+        { path: "buyer", select: "name phone" },
+        { path: "seller", select: "name profile.company" },
+      ]),
+    MarketOrder.countDocuments(filter),
+  ]);
+  return res.json({ data: { orders: docs.map(toOrder), pagination: pageInfo(paging, total) } });
 }
 
 // Fulfilment moves are seller-only; buyers can cancel while still PLACED.

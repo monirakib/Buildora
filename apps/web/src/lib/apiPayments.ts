@@ -1,5 +1,5 @@
 import type { CheckoutStart, PaymentConfig, PaymentPurpose } from "@buildora/shared";
-import { request } from "./api";
+import { idempotencyHeader, request } from "./api";
 
 /**
  * SSLCommerz checkout.
@@ -30,11 +30,13 @@ export async function getPaymentConfig(): Promise<PaymentConfig> {
 export async function startCheckout(
   token: string,
   purpose: PaymentPurpose,
-  refId: string
+  refId: string,
+  /** Same key on a retry, so a double press reuses one gateway session. */
+  idempotencyKey?: string
 ): Promise<CheckoutStart> {
   const res = await request<{ data: CheckoutStart }>("/api/payments/checkout", {
     method: "POST",
-    headers: authed(token),
+    headers: { ...authed(token), ...idempotencyHeader(idempotencyKey) },
     body: JSON.stringify({ purpose, refId }),
   });
   return res.data;

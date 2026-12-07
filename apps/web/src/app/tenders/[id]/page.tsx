@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import { TenderStatus, UserRole, type Tender } from "@buildora/shared";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { Navbar } from "@/components/landing/Navbar";
+import { newIdempotencyKey } from "@/lib/api";
 import { getTender, submitBid } from "@/lib/apiTenders";
 import { useSession } from "@/store/useSession";
 import { useRegisterAiContext } from "@/lib/useRegisterAiContext";
@@ -48,6 +49,15 @@ export default function TenderDetailPage() {
   const [rates, setRates] = useState<Record<string, string>>({});
   const [meta, setMeta] = useState({ timelineWeeks: "", validityDays: "30", coverLetter: "" });
 
+  // The Idempotency-Key for this submission. Re-sent unchanged when the same
+  // bid is retried, so a double click or a retry after a dropped response is
+  // answered once; replaced whenever the rates change, because a different bid
+  // is a different request.
+  const bidKey = useRef(newIdempotencyKey());
+  useEffect(() => {
+    bidKey.current = newIdempotencyKey();
+  }, [rates, meta]);
+
   useEffect(() => {
     if (!token || !user) {
       router.push("/auth");
@@ -71,15 +81,22 @@ export default function TenderDetailPage() {
     setBusy(true);
     setError(null);
     try {
-      await submitBid(token, tender.id, {
-        lines: tender.items.map((item) => ({
-          itemId: item.id,
-          ratePerUnitBdt: Number(rates[item.id] ?? 0),
-        })),
-        timelineWeeks: Number(meta.timelineWeeks),
-        validityDays: Number(meta.validityDays),
-        coverLetter: meta.coverLetter.trim() || undefined,
-      });
+      await submitBid(
+        token,
+        tender.id,
+        {
+          lines: tender.items.map((item) => ({
+            itemId: item.id,
+            ratePerUnitBdt: Number(rates[item.id] ?? 0),
+          })),
+          timelineWeeks: Number(meta.timelineWeeks),
+          validityDays: Number(meta.validityDays),
+          coverLetter: meta.coverLetter.trim() || undefined,
+        },
+        bidKey.current
+      );
+      // A later revision is a new submission and gets its own key.
+      bidKey.current = newIdempotencyKey();
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't submit the bid");

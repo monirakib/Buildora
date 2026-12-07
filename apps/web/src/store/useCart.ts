@@ -30,7 +30,12 @@ interface CartState {
   setQuantity: (token: string, productId: string, quantity: number) => void;
   remove: (token: string, productId: string) => Promise<void>;
   clear: (token: string) => Promise<void>;
-  checkout: (token: string, input: CartCheckoutInput) => Promise<MarketOrder[]>;
+  /** `idempotencyKey`: the same value for every retry of one checkout. */
+  checkout: (
+    token: string,
+    input: CartCheckoutInput,
+    idempotencyKey?: string
+  ) => Promise<MarketOrder[]>;
   openDrawer: () => void;
   closeDrawer: () => void;
   reset: () => void;
@@ -132,8 +137,8 @@ export const useCart = create<CartState>((set, get) => {
       }
     },
 
-    checkout: async (token, input) => {
-      const { orders, cart } = await api.checkoutCart(token, input);
+    checkout: async (token, input, idempotencyKey) => {
+      const { orders, cart } = await api.checkoutCart(token, input, idempotencyKey);
       set({ cart });
       return orders;
     },

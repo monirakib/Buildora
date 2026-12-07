@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, CheckCircle2 } from "lucide-react";
-import { BidStatus, UserRole } from "@buildora/shared";
+import { BidStatus, UserRole, type PageInfo } from "@buildora/shared";
+import { describeLoadError, type LoadErrorInfo } from "@/lib/loadError";
+import { LoadError, LoadMore } from "@/components/ui/LoadError";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { Navbar } from "@/components/landing/Navbar";
 import { listMyBids, listOpenTenders, type BoardTender, type MyBid } from "@/lib/apiTenders";
@@ -42,9 +44,64 @@ export default function TendersPage() {
   const token = useSession((s) => s.token);
 
   const [tenders, setTenders] = useState<BoardTender[]>([]);
+  const [tenderPages, setTenderPages] = useState<PageInfo | null>(null);
   const [myBids, setMyBids] = useState<MyBid[]>([]);
+  const [bidPages, setBidPages] = useState<PageInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState<"tenders" | "bids" | null>(null);
+  const [error, setError] = useState<LoadErrorInfo | null>(null);
+
+  /** Both lists' first pages. A failure is an error, never two empty lists. */
+  const loadFirst = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [open, mine] = await Promise.all([listOpenTenders(token), listMyBids(token)]);
+      setTenders(open.tenders);
+      setTenderPages(open.pagination);
+      setMyBids(mine.bids);
+      setBidPages(mine.pagination);
+    } catch (err) {
+      setError(describeLoadError(err, "tenders"));
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  async function moreTenders() {
+    if (!token || !tenderPages) return;
+    setLoadingMore("tenders");
+    try {
+      const next = await listOpenTenders(token, tenderPages.page + 1);
+      setTenders((list) => {
+        const seen = new Set(list.map((t) => t.id));
+        return [...list, ...next.tenders.filter((t) => !seen.has(t.id))];
+      });
+      setTenderPages(next.pagination);
+    } catch (err) {
+      setError(describeLoadError(err, "more tenders"));
+    } finally {
+      setLoadingMore(null);
+    }
+  }
+
+  async function moreBids() {
+    if (!token || !bidPages) return;
+    setLoadingMore("bids");
+    try {
+      const next = await listMyBids(token, bidPages.page + 1);
+      setMyBids((list) => {
+        const seen = new Set(list.map((b) => b.id));
+        return [...list, ...next.bids.filter((b) => !seen.has(b.id))];
+      });
+      setBidPages(next.pagination);
+    } catch (err) {
+      setError(describeLoadError(err, "more of your bids"));
+    } finally {
+      setLoadingMore(null);
+    }
+  }
 
   useEffect(() => {
     if (!token || !user) {
@@ -55,18 +112,11 @@ export default function TendersPage() {
       router.push("/dashboard");
       return;
     }
-    (async () => {
-      try {
-        const [open, mine] = await Promise.all([listOpenTenders(token), listMyBids(token)]);
-        setTenders(open);
-        setMyBids(mine);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't load tenders");
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [token, user, router]);
+    loadFirst();
+  }, [token, user, router, loadFirst]);
+
+  // Nothing loaded at all: the lists below would only be false "empty" states.
+  const nothingLoaded = !!error && tenderPages === null;
 
   return (
     <div className="min-h-screen">
@@ -78,104 +128,132 @@ export default function TendersPage() {
           bidding, nobody else can see what you quoted.
         </p>
 
-        {error && <p className="mt-6 alert alert-danger">{error}</p>}
+        {error && (
+          <LoadError
+            error={error}
+            onRetry={nothingLoaded ? loadFirst : undefined}
+            retrying={loading}
+            className="mt-6"
+          />
+        )}
 
-        <section className="mt-8">
-          <h2 className="display-title text-2xl">Open for bids</h2>
-          {loading ? (
-            <ListSkeleton rows={3} className="mt-4" />
-          ) : tenders.length === 0 ? (
-            <div className={`mt-4 ${cardClass}`}>
-              <p className="text-sm text-stone-600 dark:text-slate-400">
-                Nothing open right now. New tenders appear here as owners publish them, and
-                you&apos;ll get a notification when one does.
-              </p>
-            </div>
-          ) : (
-            <ul className="mt-4 space-y-3">
-              {tenders.map((t) => (
-                <li key={t.id} className={cardClass}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
+        {!nothingLoaded && (
+          <>
+            <section className="mt-8">
+              <h2 className="display-title text-2xl">Open for bids</h2>
+              {loading ? (
+                <ListSkeleton rows={3} className="mt-4" />
+              ) : tenders.length === 0 ? (
+                <div className={`mt-4 ${cardClass}`}>
+                  <p className="text-sm text-stone-600 dark:text-slate-400">
+                    Nothing open right now. New tenders appear here as owners publish them, and
+                    you&apos;ll get a notification when one does.
+                  </p>
+                </div>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {tenders.map((t) => (
+                    <li key={t.id} className={cardClass}>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/tenders/${t.id}`}
+                            className="font-bold hover:text-amber-700 dark:hover:text-amber-400"
+                          >
+                            {t.title}
+                          </Link>
+                          <p className="mt-1 text-xs text-stone-500 dark:text-slate-500">
+                            {t.projectTitle} · {t.items.length} work items · posted by{" "}
+                            {t.owner.name}
+                          </p>
+                          <p className="mt-2 line-clamp-2 text-sm text-stone-600 dark:text-slate-400">
+                            {t.scope}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">
+                            <CalendarClock className="h-3.5 w-3.5" />
+                            {timeLeft(t.deadlineAt)}
+                          </span>
+                          <p className="mt-1 text-xs text-stone-500 dark:text-slate-500">
+                            closes {formatDate(t.deadlineAt)}
+                          </p>
+                          {t.alreadyBid && (
+                            <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              You&apos;ve bid
+                            </p>
+                          )}
+                        </div>
+                      </div>
                       <Link
                         href={`/tenders/${t.id}`}
-                        className="font-bold hover:text-amber-700 dark:hover:text-amber-400"
+                        className="mt-4 inline-block rounded-full btn-primary px-5 py-2 text-xs"
                       >
-                        {t.title}
+                        {t.alreadyBid ? "Revise your bid" : "Price this tender"}
                       </Link>
-                      <p className="mt-1 text-xs text-stone-500 dark:text-slate-500">
-                        {t.projectTitle} · {t.items.length} work items · posted by {t.owner.name}
-                      </p>
-                      <p className="mt-2 line-clamp-2 text-sm text-stone-600 dark:text-slate-400">
-                        {t.scope}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">
-                        <CalendarClock className="h-3.5 w-3.5" />
-                        {timeLeft(t.deadlineAt)}
-                      </span>
-                      <p className="mt-1 text-xs text-stone-500 dark:text-slate-500">
-                        closes {formatDate(t.deadlineAt)}
-                      </p>
-                      {t.alreadyBid && (
-                        <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          You&apos;ve bid
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <Link
-                    href={`/tenders/${t.id}`}
-                    className="mt-4 inline-block rounded-full btn-primary px-5 py-2 text-xs"
-                  >
-                    {t.alreadyBid ? "Revise your bid" : "Price this tender"}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!loading && tenderPages?.hasMore && (
+                <LoadMore
+                  loading={loadingMore === "tenders"}
+                  remaining={tenderPages.total - tenders.length}
+                  onClick={moreTenders}
+                />
+              )}
+            </section>
 
-        <section className="mt-10">
-          <h2 className="display-title text-2xl">Your bids</h2>
-          {myBids.length === 0 ? (
-            <div className={`mt-4 ${cardClass}`}>
-              <p className="text-sm text-stone-600 dark:text-slate-400">
-                You haven&apos;t bid on anything yet.
-              </p>
-            </div>
-          ) : (
-            <ul className="mt-4 space-y-3">
-              {myBids.map((b) => (
-                <li key={b.id} className={cardClass}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/tenders/${b.tenderId}`}
-                        className="font-bold hover:text-amber-700 dark:hover:text-amber-400"
-                      >
-                        {b.tenderTitle || "Tender"}
-                      </Link>
-                      <p className="mt-1 text-xs text-stone-500 dark:text-slate-500">
-                        {formatBdt(b.totalBdt)} · {b.timelineWeeks} weeks · submitted{" "}
-                        {formatDate(b.submittedAt)}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${bidStatusStyles[b.status]}`}
-                    >
-                      {b.status === BidStatus.AWARDED
-                        ? "Won"
-                        : b.status.charAt(0) + b.status.slice(1).toLowerCase()}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+            <section className="mt-10">
+              <h2 className="display-title text-2xl">Your bids</h2>
+              {loading ? (
+                <ListSkeleton rows={2} className="mt-4" />
+              ) : myBids.length === 0 ? (
+                <div className={`mt-4 ${cardClass}`}>
+                  <p className="text-sm text-stone-600 dark:text-slate-400">
+                    You haven&apos;t bid on anything yet.
+                  </p>
+                </div>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {myBids.map((b) => (
+                    <li key={b.id} className={cardClass}>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/tenders/${b.tenderId}`}
+                            className="font-bold hover:text-amber-700 dark:hover:text-amber-400"
+                          >
+                            {b.tenderTitle || "Tender"}
+                          </Link>
+                          <p className="mt-1 text-xs text-stone-500 dark:text-slate-500">
+                            {formatBdt(b.totalBdt)} · {b.timelineWeeks} weeks · submitted{" "}
+                            {formatDate(b.submittedAt)}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${bidStatusStyles[b.status]}`}
+                        >
+                          {b.status === BidStatus.AWARDED
+                            ? "Won"
+                            : b.status.charAt(0) + b.status.slice(1).toLowerCase()}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!loading && bidPages?.hasMore && (
+                <LoadMore
+                  loading={loadingMore === "bids"}
+                  remaining={bidPages.total - myBids.length}
+                  onClick={moreBids}
+                />
+              )}
+            </section>
+          </>
+        )}
       </main>
     </div>
   );

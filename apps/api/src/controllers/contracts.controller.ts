@@ -18,6 +18,7 @@ import { Project } from "../models/Project";
 import { Proposal } from "../models/Proposal";
 import { hasLiveDispute } from "./disputes.controller";
 import { notify } from "../services/notifications";
+import { claimPayment, payableKey } from "../services/paymentClaims";
 import { findProjectOr404 } from "./projects.controller";
 
 // Sandbox payment form: the payer picks a channel and types the transaction
@@ -195,6 +196,19 @@ export async function payConceptFee(req: Request, res: Response) {
     });
   }
 
+  // The status check above is a read; two submits can both pass it. The claim
+  // is the write only one of them can make (services/paymentClaims.ts).
+  const claim = await claimPayment(payableKey("CONCEPT_FEE", doc._id), {
+    source: "MANUAL",
+    reference: parsed.data.reference,
+    claimedBy: req.auth!.sub,
+  });
+  if (!claim) {
+    return res
+      .status(409)
+      .json({ error: { code: "ALREADY_PAID", message: "The concept fee has already been paid" } });
+  }
+
   doc.payments.push({
     kind: PaymentKind.CONCEPT_FEE,
     amountBdt: doc.conceptFeeBdt,
@@ -203,7 +217,12 @@ export async function payConceptFee(req: Request, res: Response) {
     at: new Date(),
   });
   doc.status = ContractStatus.CONCEPT_IN_PROGRESS;
-  await doc.save();
+  try {
+    await doc.save();
+  } catch (err) {
+    await claim.release();
+    throw err;
+  }
 
   const populated = await doc.populate(withRefs);
 
@@ -245,6 +264,17 @@ export async function fundEscrow(req: Request, res: Response) {
     });
   }
 
+  const claim = await claimPayment(payableKey("DESIGN_ESCROW", doc._id), {
+    source: "MANUAL",
+    reference: parsed.data.reference,
+    claimedBy: req.auth!.sub,
+  });
+  if (!claim) {
+    return res
+      .status(409)
+      .json({ error: { code: "ALREADY_PAID", message: "The design escrow is already funded" } });
+  }
+
   doc.payments.push({
     kind: PaymentKind.ESCROW_DEPOSIT,
     amountBdt: doc.designFeeBdt,
@@ -253,7 +283,12 @@ export async function fundEscrow(req: Request, res: Response) {
     at: new Date(),
   });
   doc.status = ContractStatus.DESIGN_IN_PROGRESS;
-  await doc.save();
+  try {
+    await doc.save();
+  } catch (err) {
+    await claim.release();
+    throw err;
+  }
 
   await Project.updateOne({ _id: doc.project }, { status: ProjectStatus.DESIGN_IN_PROGRESS });
 
