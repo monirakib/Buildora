@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { OrderStatus, PaymentPurpose, UserRole, type MarketOrder } from "@buildora/shared";
 import { listOrders, updateOrderStatus } from "@/lib/apiMarket";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { useSession } from "@/store/useSession";
 import { Navbar } from "@/components/landing/Navbar";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -34,6 +35,7 @@ export default function MarketOrdersPage() {
   const token = useSession((s) => s.token);
 
   const [orders, setOrders] = useState<MarketOrder[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +60,9 @@ export default function MarketOrdersPage() {
     if (!token || (!isBuyer && !isSeller)) return;
     (async () => {
       try {
-        setOrders(await listOrders(token));
+        const first = await listOrders(token);
+        setOrders(first.orders);
+        setNextPage(first.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load orders");
       } finally {
@@ -66,6 +70,13 @@ export default function MarketOrdersPage() {
       }
     })();
   }, [mounted, user, token, isBuyer, isSeller, router]);
+
+  async function loadMore(page: number) {
+    if (!token) return;
+    const result = await listOrders(token, page);
+    setOrders((shown) => appendPage(shown, result.orders));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   // Which order is mid-confirmation, and the promise being typed for it.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -358,6 +369,7 @@ export default function MarketOrdersPage() {
               ))}
             </ul>
           )}
+          <LoadMore nextPage={nextPage} onLoad={loadMore} />
         </div>
       </main>
     </div>

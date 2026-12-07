@@ -79,11 +79,15 @@ export async function deleteProduct(token: string, id: string): Promise<void> {
   });
 }
 
-export async function listOrders(token: string): Promise<MarketOrder[]> {
-  const res = await request<{ data: { orders: MarketOrder[] } }>("/api/marketplace/orders", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.data.orders;
+export async function listOrders(
+  token: string,
+  page = 1
+): Promise<{ orders: MarketOrder[]; hasMore: boolean }> {
+  const res = await request<{ data: { orders: MarketOrder[]; hasMore: boolean } }>(
+    `/api/marketplace/orders?page=${page}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return res.data;
 }
 
 export async function updateOrderStatus(

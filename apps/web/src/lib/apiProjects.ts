@@ -62,11 +62,16 @@ export async function createProject(token: string, input: BriefInput): Promise<P
 }
 
 /** GET /api/projects/mine — own projects (owner) or assigned projects (professional). */
-export async function listMyProjects(token: string): Promise<Project[]> {
-  const res = await request<{ data: { projects: Project[] } }>("/api/projects/mine", {
-    headers: authed(token),
-  });
-  return res.data.projects;
+export async function listMyProjects(
+  token: string,
+  page = 1,
+  pageSize = 20
+): Promise<{ projects: Project[]; hasMore: boolean }> {
+  const res = await request<{ data: { projects: Project[]; hasMore: boolean } }>(
+    `/api/projects/mine?page=${page}&pageSize=${pageSize}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 /** GET /api/projects/briefs — open briefs for professionals to browse. */
