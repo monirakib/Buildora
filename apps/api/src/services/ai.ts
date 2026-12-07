@@ -4,7 +4,7 @@ import { env } from "../config/env";
  * One way to talk to a language model.
  *
  * The platform has two providers and both are free tiers, which is the whole
- * reason this file exists. Groq hosts Llama and is fast; Gemini is Google's.
+ * reason this file exists. Groq is fast; Gemini is Google's.
  * Either one can start refusing requests halfway through a demo because the
  * day's quota ran out, and neither is worth paying for. So: Groq answers first,
  * and if it rate limits or falls over, the same question goes to Gemini
@@ -116,6 +116,9 @@ async function askGroqProvider(opts: {
         model: env.GROQ_MODEL,
         max_tokens: opts.maxTokens,
         temperature: opts.temperature,
+        // The gpt-oss models think before answering, and that thinking counts
+        // against max_tokens. "low" keeps it short; other models reject it.
+        ...(env.GROQ_MODEL.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
         // thoughtSignature is Gemini's own field; Groq rejects unknown ones.
         messages: opts.messages.map((m) =>
           m.tool_calls
@@ -141,8 +144,10 @@ async function askGroqProvider(opts: {
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     console.error(`[ai] groq ${res.status}: ${detail.slice(0, 300)}`);
-    // 429 and 5xx are worth retrying elsewhere. 400/401/403 are our bug.
-    const retryable = res.status === 429 || res.status >= 500;
+    // 429 and 5xx are worth retrying elsewhere, and so is 404: Groq retires
+    // models, and Gemini can answer until GROQ_MODEL is updated. 400/401/403
+    // are our bug.
+    const retryable = res.status === 429 || res.status === 404 || res.status >= 500;
     throw new AiError(
       res.status === 429
         ? "The assistant is busy, try again in a minute"
@@ -155,7 +160,8 @@ async function askGroqProvider(opts: {
     choices?: { message?: { content?: string; tool_calls?: AiToolCall[] } }[];
   };
   const message = body.choices?.[0]?.message;
-  const text = message?.content?.trim() ?? "";
+  // The gpt-oss models like to write a citation as 【1†L2-L4】; we show [1].
+  const text = (message?.content ?? "").replace(/【(\d+)[^】]*】/g, "[$1]").trim();
   const toolCalls = message?.tool_calls ?? [];
 
   // No text and no tool calls means nothing usable came back.
