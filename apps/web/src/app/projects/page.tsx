@@ -28,6 +28,8 @@ export default function ProjectsPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,7 +39,7 @@ export default function ProjectsPage() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!user || !token) {
       router.replace("/auth");
       return;
@@ -51,7 +53,7 @@ export default function ProjectsPage() {
         setLoading(false);
       }
     })();
-  }, [mounted, user, token, router]);
+  }, [bootstrapped, mounted, user, token, router]);
 
   const isLandOwner = user?.role === UserRole.LAND_OWNER;
 
