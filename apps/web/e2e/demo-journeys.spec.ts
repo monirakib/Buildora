@@ -210,6 +210,46 @@ test("5. a tender goes out, a contractor bids, the owner awards it", async ({ br
   await expect(owner.getByText("Awarded").first()).toBeVisible();
 });
 
+test("6. the owner pins a comment on the 3D design and the architect marks it done", async ({
+  browser,
+}) => {
+  const note = "Can this room have a balcony?";
+  const owner = await signIn(browser, "demo_owner");
+  const project = await openProject(owner, "Green Valley Residence");
+  await owner.goto(`${project}/studio`);
+  await expect(owner.locator("#boot")).toHaveClass(/off/);
+
+  // Two comments are already open in the demo data.
+  await owner.getByRole("button", { name: /^Comments 2/ }).click();
+  const panel = owner.getByLabel("Design comments");
+  await panel.getByLabel("What is it about?").selectOption({ label: "Ground floor: Bedroom 2" });
+  await panel.getByLabel("Your comment").fill(note);
+  await panel.getByRole("button", { name: "Add comment" }).click();
+  await expect(owner.getByRole("button", { name: /^Comments 3/ })).toBeVisible();
+
+  const architect = await signIn(browser, "demo_architect");
+  await architect.goto(`${project}/studio`);
+  await expect(architect.locator("#boot")).toHaveClass(/off/);
+  await architect.getByRole("button", { name: /^Comments 3/ }).click();
+  const item = architect.getByLabel("Design comments").locator("li", { hasText: note });
+  await item.getByRole("button", { name: "Mark done" }).click();
+  await expect(item.getByRole("button", { name: "Reopen" })).toBeVisible();
+});
+
+test("7. the owner puts the materials for a design in the cart", async ({ browser }) => {
+  const owner = await signIn(browser, "demo_owner");
+  const project = await openProject(owner, "Green Valley Residence");
+  await owner.goto(`${project}?tab=architect`);
+
+  const materials = owner.locator("section", {
+    has: owner.getByRole("heading", { name: "Buy this design" }),
+  });
+  // Two floors of 40 ft x 30 ft.
+  await expect(materials.getByText(/2,400 ft²/)).toBeVisible();
+  await materials.getByRole("button", { name: /^Add \d+ to cart/ }).click();
+  await expect(owner.getByLabel("Your cart").getByText("60 grade deformed bar")).toBeVisible();
+});
+
 // Visits the screens the journeys above don't, so the security policy is
 // checked on them too, and each one survives being loaded directly.
 test("the other signed-in screens load", async ({ browser }) => {
