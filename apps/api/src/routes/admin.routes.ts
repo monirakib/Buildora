@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { UserRole } from "@buildora/shared";
 import {
+  getMonitoring,
   getOverview,
   listAllOrders,
   listAllProducts,
@@ -20,6 +21,7 @@ export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole(UserRole.ADMIN));
 
 adminRouter.get("/overview", getOverview);
+adminRouter.get("/monitoring", getMonitoring);
 adminRouter.get("/users", listUsers);
 adminRouter.patch("/users/:id/role", updateUserRole);
 adminRouter.post("/users/:id/revoke-sessions", revokeUserSessions);

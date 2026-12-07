@@ -17,6 +17,9 @@ const envSchema = z.object({
   // Optional override for DNS servers (comma-separated). Needed on networks where
   // Node can't resolve the mongodb+srv SRV records via the default resolver.
   DNS_SERVERS: z.string().optional(),
+  // Anything slower than these is logged and listed on the admin overview.
+  SLOW_REQUEST_MS: z.coerce.number().min(0).default(1500),
+  SLOW_QUERY_MS: z.coerce.number().min(0).default(300),
   JWT_SECRET: z.string().default(DEV_JWT_SECRET),
   // How long an access token is good for. Short on purpose: it travels in a
   // header and lives in the browser's memory, so the realistic question is not

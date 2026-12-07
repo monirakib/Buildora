@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import mongoose from "mongoose";
 import { env } from "../config/env";
+import { trackQueries } from "../services/monitoring";
 
 /**
  * @param overrides.autoIndex Forces index auto-building on or off, ignoring the
@@ -37,6 +38,8 @@ export async function connectDb(
      * for the migration and rotation scripts to run while the app is up.
      */
     maxPoolSize: 10,
+    // Makes the driver announce each command, for the slow-query report.
+    monitorCommands: true,
     /**
      * Index builds are a deliberate step outside development — `pnpm
      * ensure:indexes`. Automatic building races the data migrations: the unique
@@ -46,6 +49,7 @@ export async function connectDb(
      */
     autoIndex: overrides.autoIndex ?? env.NODE_ENV === "development",
   });
+  trackQueries(mongoose.connection.getClient());
   console.log("[db] Connected to MongoDB");
   return true;
 }
