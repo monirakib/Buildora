@@ -12,6 +12,8 @@ import {
   type AttendanceDay,
 } from "@/lib/apiAttendance";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 const cardClass = `${surfaceClass} p-5 sm:p-6`;
 const inputClass =
@@ -55,13 +57,17 @@ export function AttendanceSection({
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ trade: LabourTrade.MASON, count: "1", note: "" });
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
     try {
       const result = await listAttendance(token, projectId, date || undefined);
       setDay(result);
       if (!date) setDate(result.summary.date);
-    } catch {
+      setLoadFailed(false);
+    } catch (err) {
       setDay(null);
+      setLoadFailed(!isNotVisible(err));
     }
   }, [token, projectId, date]);
 
@@ -94,6 +100,11 @@ export function AttendanceSection({
 
   const summary = day?.summary;
 
+  if (loadFailed) {
+    return (
+      <LoadError message="Couldn't load the attendance register." onRetry={() => void load()} />
+    );
+  }
   return (
     <section>
       <h2 className="display-title text-2xl">Site attendance</h2>

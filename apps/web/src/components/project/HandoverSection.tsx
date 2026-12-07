@@ -6,6 +6,8 @@ import { isWarrantyExpired, type Handover } from "@buildora/shared";
 import { acceptHandover, getHandover, saveHandover } from "@/lib/apiResolution";
 import { formatDate } from "@/components/app/projectStatus";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 const cardClass = `${surfaceClass} p-5 sm:p-6`;
 const inputClass =
@@ -48,6 +50,7 @@ export function HandoverSection({
 }) {
   const [handover, setHandover] = useState<Handover | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -78,8 +81,10 @@ export function HandoverSection({
           })),
         });
       }
-    } catch {
+      setLoadFailed(false);
+    } catch (err) {
       setHandover(null);
+      setLoadFailed(!isNotVisible(err));
     } finally {
       setLoading(false);
     }
@@ -90,6 +95,10 @@ export function HandoverSection({
   }, [load]);
 
   if (loading) return null;
+  // Without this, a failed load would offer the owner a blank handover form.
+  if (loadFailed) {
+    return <LoadError message="Couldn't load the handover record." onRetry={() => void load()} />;
+  }
   // Nothing recorded and nobody who can record it.
   if (!handover && !isOwner) return null;
 

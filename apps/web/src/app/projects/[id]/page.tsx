@@ -68,6 +68,8 @@ import {
   projectStatusLabels,
   projectStatusStyles,
 } from "@/components/app/projectStatus";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 /** The owner's one-click stage moves, mirroring the API's allowed transitions. */
 const nextStatusActions: Partial<Record<ProjectStatus, { to: ProjectStatus; label: string }>> = {
@@ -81,6 +83,23 @@ const nextStatusActions: Partial<Record<ProjectStatus, { to: ProjectStatus; labe
   },
   [ProjectStatus.COMPLETED]: { to: ProjectStatus.ARCHIVED, label: "Archive project" },
 };
+
+/** The separately fetched parts of a project, named as the reader knows them. */
+type Part =
+  "design contract" | "structural engagement" | "permit" | "tender" | "construction" | "proposals";
+
+/**
+ * Fetches one part. "Not visible to you" is simply nothing; any other failure
+ * is noted in `failed` so the page can say so instead of looking empty.
+ */
+async function loadPart<T>(part: Part, request: Promise<T>, failed: Part[]): Promise<T | null> {
+  try {
+    return await request;
+  } catch (err) {
+    if (!isNotVisible(err)) failed.push(part);
+    return null;
+  }
+}
 
 /**
  * The project hub.
@@ -114,6 +133,7 @@ export default function ProjectDetailPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [failedParts, setFailedParts] = useState<Part[]>([]);
 
   // Tell the assistant which project is open, once it has actually loaded —
   // the title is what the user sees on the chip, so registering earlier would
@@ -138,8 +158,9 @@ export default function ProjectDetailPage() {
    *
    * Each of these endpoints already existed for the individual sections; the hub
    * needs them together to draw an honest progress bar and to know which tabs
-   * are reachable. Every one is allowed to fail on its own — a project with no
-   * tender yet 404s, and that's simply "not started", not an error.
+   * are reachable. Every one is allowed to fail on its own: a part that doesn't
+   * exist yet is "not started", and a part that couldn't be fetched is listed in
+   * `failedParts`.
    */
   const load = useCallback(async () => {
     if (!token) return;
@@ -148,17 +169,19 @@ export default function ProjectDetailPage() {
       setProject(p);
 
       const isClient = !!user && user.id === p.owner.id;
+      const failed: Part[] = [];
       const [c, s, e, t, b, proposals] = await Promise.all([
-        getProjectContract(token, params.id).catch(() => null),
-        getProjectEngagement(token, params.id).catch(() => null),
-        getEcpsApplication(token, params.id).catch(() => null),
-        getProjectTender(token, params.id).catch(() => null),
-        getProjectBuild(token, params.id).catch(() => null),
+        loadPart("design contract", getProjectContract(token, params.id), failed),
+        loadPart("structural engagement", getProjectEngagement(token, params.id), failed),
+        loadPart("permit", getEcpsApplication(token, params.id), failed),
+        loadPart("tender", getProjectTender(token, params.id), failed),
+        loadPart("construction", getProjectBuild(token, params.id), failed),
         // Only the owner can list proposals, and only while the brief is open.
         isClient && p.status === ProjectStatus.BRIEF_POSTED
-          ? listProjectProposals(token, params.id).catch(() => [])
+          ? loadPart("proposals", listProjectProposals(token, params.id), failed)
           : Promise.resolve([]),
       ]);
+      setFailedParts(failed);
 
       setContract(c);
       setStructural(s);
@@ -166,7 +189,7 @@ export default function ProjectDetailPage() {
       setTender(t);
       setBuild(b?.contract ?? null);
       setMilestones(b?.milestones ?? []);
-      setPendingProposals(proposals.length);
+      setPendingProposals(proposals?.length ?? 0);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load the project");
@@ -335,7 +358,9 @@ export default function ProjectDetailPage() {
       <div className="flex min-h-screen flex-col">
         <Navbar />
         <main className="flex-1 px-5 pt-28 pb-16 sm:px-8">
-          <p className="mx-auto max-w-xl alert alert-danger justify-center">{error}</p>
+          <div className="mx-auto max-w-xl">
+            <LoadError message={error} onRetry={() => void load()} />
+          </div>
         </main>
       </div>
     );
@@ -356,22 +381,26 @@ export default function ProjectDetailPage() {
       ? [project.owner]
       : [];
 
+  // With a part missing, progress and locks would be worked out from gaps and
+  // be wrong, so neither is shown until everything has loaded.
+  const incomplete = failedParts.length > 0;
+
   /** Tab descriptors: phase tabs carry their own progress, lock and alert state. */
   const tabDescriptors: TabDescriptor[] = visibleTabs.map((key) => {
     const phase = (progress.phases as Record<string, (typeof progress.phases)["architect"]>)[key];
     return {
       key,
       label: TAB_LABELS[key],
-      fraction: phase?.fraction,
-      locked: phase ? !phase.unlocked : false,
-      needsYou: phase?.needsYou ?? false,
+      fraction: incomplete ? undefined : phase?.fraction,
+      locked: !incomplete && phase ? !phase.unlocked : false,
+      needsYou: !incomplete && (phase?.needsYou ?? false),
     };
   });
 
   const activePhase = (progress.phases as Record<string, (typeof progress.phases)["architect"]>)[
     tab
   ];
-  const activeLocked = activePhase ? !activePhase.unlocked : false;
+  const activeLocked = !incomplete && activePhase ? !activePhase.unlocked : false;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -418,7 +447,14 @@ export default function ProjectDetailPage() {
               </h1>
             </div>
 
-            <ProjectProgress progress={progress} onJump={(p: PhaseKey) => selectTab(p)} />
+            {incomplete ? (
+              <LoadError
+                message={`Couldn't load the ${failedParts.join(", ")}. What you see below may be incomplete.`}
+                onRetry={() => void load()}
+              />
+            ) : (
+              <ProjectProgress progress={progress} onJump={(p: PhaseKey) => selectTab(p)} />
+            )}
 
             {(nextAction || messagingTargets.length > 0 || isOwner) && (
               <div className="flex flex-wrap gap-2">
@@ -523,7 +559,7 @@ export default function ProjectDetailPage() {
                     {(isOwner || isAssignedArchitect) && project.architect && (
                       <DesignStudioCard project={project} token={token} />
                     )}
-                    {!contract && project.status !== ProjectStatus.BRIEF_POSTED && (
+                    {!incomplete && !contract && project.status !== ProjectStatus.BRIEF_POSTED && (
                       <EmptyTab
                         title="No architect engaged yet"
                         body="Post your brief to start receiving proposals from verified architects."
@@ -591,7 +627,7 @@ export default function ProjectDetailPage() {
                         onChanged={load}
                       />
                     )}
-                    {!tender && !build && !isOwner && (
+                    {!incomplete && !tender && !build && !isOwner && (
                       <EmptyTab
                         title="Nothing to show yet"
                         body="Bidding hasn't opened on this project."

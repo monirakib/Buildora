@@ -6,6 +6,8 @@ import { DisputeScope, DisputeStatus, isDisputeLive, type Dispute } from "@build
 import { listProjectDisputes, raiseDispute, withdrawDispute } from "@/lib/apiResolution";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 const cardClass = `${surfaceClass} p-5 sm:p-6`;
 const inputClass =
@@ -53,11 +55,15 @@ export function DisputeSection({
   const [drafting, setDrafting] = useState(false);
   const [form, setForm] = useState({ targetIndex: "0", reason: "", amountClaimedBdt: "" });
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
     try {
       setDisputes(await listProjectDisputes(token, projectId));
-    } catch {
+      setLoadFailed(false);
+    } catch (err) {
       setDisputes([]);
+      setLoadFailed(!isNotVisible(err));
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,9 @@ export function DisputeSection({
     load();
   }, [load]);
 
+  if (loadFailed) {
+    return <LoadError message="Couldn't load the disputes." onRetry={() => void load()} />;
+  }
   if (loading) return null;
   // Nothing filed and nothing disputable — don't invite trouble that isn't there.
   if (disputes.length === 0 && targets.length === 0) return null;
