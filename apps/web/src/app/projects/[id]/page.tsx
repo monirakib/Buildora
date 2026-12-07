@@ -41,6 +41,7 @@ import { ContractSection } from "@/components/project/ContractSection";
 import { EcpsSection } from "@/components/project/EcpsSection";
 import { PermitApplicationsSection } from "@/components/project/PermitApplicationsSection";
 import { StructuralSection } from "@/components/project/StructuralSection";
+import { DesignMaterialsSection } from "@/components/project/DesignMaterialsSection";
 import { DesignStudioCard } from "@/components/project/DesignStudioCard";
 import { DocumentsSection } from "@/components/project/DocumentsSection";
 import { SiteDiarySection } from "@/components/project/SiteDiarySection";
@@ -558,6 +559,9 @@ export default function ProjectDetailPage() {
                     )}
                     {(isOwner || isAssignedArchitect) && project.architect && (
                       <DesignStudioCard project={project} token={token} />
+                    )}
+                    {isOwner && project.architect && (
+                      <DesignMaterialsSection projectId={project.id} token={token} />
                     )}
                     {!incomplete && !contract && project.status !== ProjectStatus.BRIEF_POSTED && (
                       <EmptyTab
