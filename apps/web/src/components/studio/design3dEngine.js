@@ -49,6 +49,7 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { furnishRoom } from "../../lib/furnishRoom";
+import { STICK_RADIUS, dragLook, startingView, stickValue } from "../../lib/touchWalk";
 
 /**
  * Start the studio inside `root` and return the function that shuts it down.
@@ -2294,9 +2295,14 @@ function enterWalk(){
   controls.enabled = false;
   plc = new PointerLockControls(camP, cv3);
   scene.add(plc.object);
-  $('#walkHud').classList.add('on');
   $('#btnWalk').classList.add('on');
   $('#tag3d').textContent = 'WALK MODE';
+  // A touch screen has no keys to press and no mouse to lock.
+  if (matchMedia('(pointer: coarse)').matches) startTouchWalk();
+  else startMouseWalk();
+}
+function startMouseWalk(){
+  $('#walkHud').classList.add('on');
   const start = () => plc.lock();
   $('#walkHud').onclick = start;
   cv3.addEventListener('click', start);
@@ -2307,6 +2313,7 @@ function enterWalk(){
 function exitWalk(){
   if (!walking) return;
   walking = false;
+  if (touchWalking) endTouchWalk();
   try { plc.unlock(); } catch(e){}
   if (plc && plc.object && plc.object.parent) scene.remove(plc.object);
   plc = null;
@@ -2316,6 +2323,105 @@ function exitWalk(){
   controls.enabled = true;
   setCam(camMode);
 }
+
+// ── Walk mode on a touch screen: thumbstick to move, drag to look ──
+let touchWalking = false;
+const stick = { side: 0, forward: 0 };
+let stickFinger = null;          // pointer id of the thumb on the stick
+let lookFinger = null;           // { id, x, y } of the finger turning the view
+
+function startTouchWalk(){
+  touchWalking = true;
+  // Begin in the biggest room, looking down its length and a little downwards.
+  const eye = floor().elevation + 5.4;
+  const biggest = rooms().slice().sort((a, b) => b.area - a.area)[0];
+  if (biggest){
+    const { from, to } = startingView(biggest.poly);
+    // In an L-shaped room that spot may be outside it; the centre never is.
+    const [x, z] = pointInPoly(from, biggest.poly) ? from : biggest.c;
+    camP.position.set(x, eye, z);
+    camP.lookAt(to[0], eye - 1.5, to[1]);
+  }
+  // Yaw before pitch, so that turning never tips the horizon.
+  camP.rotation.reorder('YXZ');
+  // A tall narrow screen shows a keyhole at the usual 45 degrees.
+  camP.fov = 70;
+  root.classList.add('walk-full');
+  $('#walkHint').hidden = false;
+  showWalkFloor();
+  resize3D();
+}
+function endTouchWalk(){
+  touchWalking = false;
+  releaseStick();
+  lookFinger = null;
+  camP.fov = 45;
+  camP.rotation.reorder('XYZ');
+  camP.updateProjectionMatrix();
+  root.classList.remove('walk-full');
+}
+/** The up and down buttons: only for a building with more than one floor. */
+function showWalkFloor(){
+  $('#walkFloors').hidden = P.floors.length < 2;
+  $('#walkUp').disabled = P.active === P.floors.length - 1;
+  $('#walkDown').disabled = P.active === 0;
+}
+function walkToFloor(step){
+  const next = clamp(P.active + step, 0, P.floors.length - 1);
+  if (next === P.active) return;
+  camP.position.y += P.floors[next].elevation - floor().elevation;
+  P.active = next;
+  sel = null; selRoom = null;
+  refreshAll();
+  showWalkFloor();
+}
+/** The floor and room you are standing in, written at the top of the screen. */
+function showWalkPlace(){
+  const here = rooms().find(r => pointInPoly([camP.position.x, camP.position.z], r.poly));
+  const text = floor().name + (here ? ' · ' + here.name : '');
+  const label = $('#walkWhere');
+  if (label.textContent !== text) label.textContent = text;
+}
+
+function moveStick(e){
+  const box = $('#walkStick').getBoundingClientRect();
+  Object.assign(stick, stickValue(e.clientX - box.left - box.width/2, e.clientY - box.top - box.height/2));
+  $('#walkKnob').style.transform = `translate(${stick.side * STICK_RADIUS}px, ${-stick.forward * STICK_RADIUS}px)`;
+}
+function releaseStick(){
+  stickFinger = null;
+  stick.side = 0; stick.forward = 0;
+  $('#walkKnob').style.transform = '';
+}
+on($('#walkStick'), 'pointerdown', e => {
+  stickFinger = e.pointerId;
+  // Keep following this finger even when it slides off the circle.
+  $('#walkStick').setPointerCapture(e.pointerId);
+  $('#walkHint').hidden = true;
+  moveStick(e);
+});
+on($('#walkStick'), 'pointermove', e => { if (e.pointerId === stickFinger) moveStick(e); });
+on($('#walkStick'), 'pointerup', releaseStick);
+on($('#walkStick'), 'pointercancel', releaseStick);
+
+// Looking is a drag anywhere on the picture, with a different finger from the
+// stick, so you can walk and turn at once.
+on(cv3, 'pointerdown', e => {
+  if (!touchWalking || lookFinger) return;
+  lookFinger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  cv3.setPointerCapture(e.pointerId);
+  $('#walkHint').hidden = true;
+});
+on(cv3, 'pointermove', e => {
+  if (!lookFinger || e.pointerId !== lookFinger.id) return;
+  const view = dragLook(camP.rotation.y, camP.rotation.x, e.clientX - lookFinger.x, e.clientY - lookFinger.y);
+  camP.rotation.set(view.pitch, view.yaw, 0);
+  lookFinger.x = e.clientX; lookFinger.y = e.clientY;
+});
+const stopLooking = e => { if (lookFinger && e.pointerId === lookFinger.id) lookFinger = null; };
+on(cv3, 'pointerup', stopLooking);
+on(cv3, 'pointercancel', stopLooking);
+
 on(window, 'keydown', e => { keys[e.code] = true; });
 on(window, 'keyup',   e => { keys[e.code] = false; });
 
@@ -2336,20 +2442,24 @@ let last = performance.now();
 function loop(now){
   rafId = requestAnimationFrame(loop);
   const dt = Math.min(.05, (now - last)/1000); last = now;
-  if (walking && plc && plc.isLocked){
+  if (walking && plc && (plc.isLocked || touchWalking)){
     const sp = (keys.ShiftLeft || keys.ShiftRight ? 16 : 7) * dt;
     walkV.set(0,0,0);
     if (keys.KeyW || keys.ArrowUp)    walkV.z += 1;
     if (keys.KeyS || keys.ArrowDown)  walkV.z -= 1;
     if (keys.KeyA || keys.ArrowLeft)  walkV.x -= 1;
     if (keys.KeyD || keys.ArrowRight) walkV.x += 1;
+    // With no key held, the thumbstick steers; pushed part way, it walks slower.
+    if (walkV.lengthSq() > 0) walkV.normalize();
+    else walkV.set(stick.side, 0, stick.forward);
     if (walkV.lengthSq() > 0){
-      walkV.normalize().multiplyScalar(sp);
+      walkV.multiplyScalar(sp);
       plc.moveForward(walkV.z); plc.moveRight(walkV.x);
     }
     if (keys.KeyQ) camP.position.y -= sp;
     if (keys.KeyE) camP.position.y += sp;
     camP.position.y = Math.max(floor().elevation + 1.5, camP.position.y);
+    if (touchWalking) showWalkPlace();
   } else if (controls.enabled){
     controls.update();
   }
@@ -5092,6 +5202,10 @@ $('#btnShadow').onclick = e => {
   e.currentTarget.classList.toggle('on', showCfg.shadows);
 };
 $('#btnWalk').onclick = () => walking ? exitWalk() : enterWalk();
+$('#walkStart').onclick = enterWalk;
+$('#walkDone').onclick = exitWalk;
+$('#walkUp').onclick = () => walkToFloor(1);
+$('#walkDown').onclick = () => walkToFloor(-1);
 $('#btnHome').onclick = () => frameScene();
 $('#btnFull').onclick = () => setView(viewMode === '3d' ? 'split' : '3d');
 
@@ -5183,6 +5297,7 @@ if (onReady) onReady({
 // Small scripting hook — handy in the browser console (BDS.project, BDS.rooms(), …)
 window.BDS = {
   THREE, scene, renderer, rootBuild, rootGiz,
+  get camera(){ return cam; },
   get project(){ return P; },
   get selection(){ return selEl(); },
   rooms, stats, byId, floorOf, detectRooms,
