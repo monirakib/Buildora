@@ -30,9 +30,9 @@ await useThrowawayDb({
   API_BASE_URL: `http://localhost:${PORT}`,
 });
 
-// DAP zones, RAJUK fee rules and BOQ rates, loaded by the same scripts the real
-// app uses.
-for (const script of ["seed-permits", "seed-build"]) {
+// DAP zones, RAJUK fee rules, BOQ rates and their cost breakdowns, loaded by the
+// same scripts the real app uses.
+for (const script of ["seed-permits", "seed-build", "seed-market-prices"]) {
   const seeded = spawnSync("pnpm", ["exec", "tsx", `src/scripts/${script}.ts`], {
     stdio: "inherit",
     shell: true,
@@ -50,39 +50,37 @@ const { Project } = await import("../models/Project");
 const { Product } = await import("../models/Product");
 const { Tender } = await import("../models/Tender");
 const { hashPassword } = await import("../services/password");
+const { seedDemoData } = await import("../scripts/demo-data");
 
 await connectDb({ autoIndex: true });
 
-const passwordHash = await hashPassword(DEMO_PASSWORD);
-const account = (username: string, name: string, role: UserRole) =>
-  User.create({
-    name,
-    username,
-    email: `${username}@example.test`,
-    emailVerifiedAt: new Date(),
-    passwordHash,
-    role,
-    verificationStatus: VerificationStatus.APPROVED,
-  });
+// A project at every stage, with the people and listings they need.
+const people = await seedDemoData(DEMO_PASSWORD);
 
-const owner = await account("demo_owner", "Rahim Uddin", UserRole.LAND_OWNER);
-const architect = await account("demo_architect", "Nadia Karim", UserRole.ARCHITECT);
-await account("demo_contractor", "Karim Builders", UserRole.CONTRACTOR);
-await account("demo_admin", "Platform Supervisor", UserRole.ADMIN);
-const supplier = await account("demo_supplier", "Dhaka Materials", UserRole.SUPPLIER);
+// The rest is only for this throwaway copy. An admin account is never part of
+// the shared demo data, because that can be loaded into a real database.
+await User.create({
+  name: "Platform Supervisor",
+  username: "demo_admin",
+  email: "demo_admin@example.test",
+  emailVerifiedAt: new Date(),
+  passwordHash: await hashPassword(DEMO_PASSWORD),
+  role: UserRole.ADMIN,
+  verificationStatus: VerificationStatus.APPROVED,
+});
 
+// The listing and the project that the end-to-end journeys change as they go.
 await Product.create({
-  seller: supplier._id,
+  seller: people.supplier,
   name: "Demo Portland Cement",
   category: ProductCategory.CEMENT,
   unit: "bag",
   priceBdt: 550,
 });
 
-// A project that already has its architect, for the studio and tender journeys.
 const project = await Project.create({
-  owner: owner._id,
-  architect: architect._id,
+  owner: people.owner,
+  architect: people.architect,
   title: "Lakeview Family House",
   description: "A four storey family house in Uttara.",
   address: "Road 7, Sector 4",
@@ -95,7 +93,7 @@ const project = await Project.create({
 
 await Tender.create({
   project: project._id,
-  owner: owner._id,
+  owner: people.owner,
   title: "Foundation and frame works",
   scope: "Foundation, columns, beams and slabs for the four storey house.",
   deadlineAt: new Date(Date.now() + 14 * 86_400_000),

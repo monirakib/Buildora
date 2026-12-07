@@ -208,3 +208,20 @@ export interface StudioLoadResult {
 
 /** How many snapshots a project keeps. The oldest fall off the end. */
 export const STUDIO_VERSION_LIMIT = 12;
+
+/** A note pinned to a room, or to a whole floor, of the 3D design. */
+export interface DesignComment {
+  id: string;
+  /** The `StudioFloor.id` it was left on. */
+  floorId: string;
+  /** Where the pin stands on that floor. */
+  point: StudioPoint;
+  /** The room's name when the note was written; absent for a whole-floor note. */
+  roomName?: string;
+  text: string;
+  author: { id: string; name: string };
+  resolved: boolean;
+  createdAt: string;
+}
+
+export type DesignCommentInput = Pick<DesignComment, "floorId" | "point" | "roomName" | "text">;

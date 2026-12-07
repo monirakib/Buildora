@@ -531,6 +531,27 @@
 #bds-root .cost-dialog dd{text-align:right;font-weight:600}
 #bds-root .cost-dialog .cost-note{color:var(--muted);margin-bottom:12px}
 
+/* Comments: a popover above the status bar. `display` is left to the browser,
+   which is what hides a popover that is closed. */
+#bds-root .statusbar .comments{position:fixed;inset:auto 12px 42px auto;margin:0;padding:14px;
+  width:min(340px,calc(100vw - 24px));max-height:min(60dvh,520px);overflow:auto;white-space:normal;
+  background:var(--pop2);color:var(--text2);border:1px solid var(--float-line);border-radius:20px;
+  box-shadow:var(--modal-shadow);font-size:12.5px;line-height:1.5;
+  /* Blurred, so the side panel behind it can't be read through it. */
+  backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px)}
+#bds-root .comments h3{color:var(--text);font-size:14px}
+#bds-root .comments-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#bds-root .comments ol{list-style:none;margin:0;padding:0}
+#bds-root .comments li{border-top:1px solid var(--line);padding:8px 0}
+#bds-root .comments li.done .comment-body{opacity:.55}
+#bds-root .comments .comment-body{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;overflow-wrap:anywhere}
+#bds-root .comments .comment-body b{color:var(--text)}
+#bds-root .comments small{color:var(--muted)}
+#bds-root .comments .comment-actions{display:flex;gap:6px;margin-top:6px}
+#bds-root .comments form{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+#bds-root .comments select,#bds-root .comments textarea{border:1px solid var(--line2);border-radius:12px;padding:8px 10px;
+  background:var(--card);color:var(--text);font:inherit;resize:vertical}
+
 /* AI */
 #bds-root .ai-msgs{display:flex;flex-direction:column;gap:8px}
 #bds-root .ai-m{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:9px 11px;font-size:12px;line-height:1.6}
@@ -585,11 +606,45 @@
   #bds-root.panel-open .panel{display:flex}
 
   #bds-root .statusbar{overflow-x:auto;gap:8px}
+  /* Short enough on a phone to leave the model and its pins in view above. */
+  #bds-root .statusbar .comments{max-height:44dvh}
   #bds-root .statusbar > *{flex-shrink:0;white-space:nowrap}
   /* Captions and totals that would sit on top of a small drawing. */
   #bds-root .sb-right,#bds-root .sb-sep,#bds-root .pane-tag,#bds-root .ov-bc,#bds-root .ov-bl{display:none}
-  /* Walking needs a keyboard and mouse. */
-  #bds-root #btnWalk{display:none}
   /* The site's floating chat button would cover the tools; the studio has its own AI tab. */
   body:has(#bds-root) [aria-label="Open Buildora Guide"]{display:none}
 }
+
+/* ─────────── WALKING ON A TOUCH SCREEN ─────────── */
+#bds-root .walk-start,#bds-root .walk-touch{display:none}
+@media (pointer:coarse){
+  #bds-root .walk-start{display:block;position:absolute;left:12px;bottom:12px;z-index:12;padding:11px 18px;
+    border-radius:999px;background:var(--accent);color:#fff;font-weight:800;font-size:13px;box-shadow:var(--shadow)}
+}
+
+/* While walking, the picture gets the whole screen. */
+#bds-root.walk-full .topbar,#bds-root.walk-full .rail,#bds-root.walk-full .panel,#bds-root.walk-full .statusbar,
+#bds-root.walk-full .pane-2d,#bds-root.walk-full .pane-tag,#bds-root.walk-full #pane3d .ov,
+#bds-root.walk-full .walk-start{display:none}
+#bds-root.walk-full #pane3d{display:block}
+body:has(#bds-root.walk-full) [aria-label="Open Buildora Guide"]{display:none}
+
+/* The controls float over the picture; the gaps between them let a drag through. */
+#bds-root.walk-full .walk-touch{display:block;position:absolute;inset:0;z-index:20;pointer-events:none;
+  user-select:none;-webkit-user-select:none}
+#bds-root .walk-touch button,#bds-root .walk-stick{pointer-events:auto}
+#bds-root .walk-top{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px}
+#bds-root .walk-chip{background:var(--pop2);color:var(--text);border-radius:999px;padding:8px 14px;
+  font-size:12.5px;font-weight:700;box-shadow:var(--shadow)}
+#bds-root .walk-hint{position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  width:max-content;max-width:calc(100% - 24px);text-align:center;font-weight:600}
+#bds-root .walk-hint[hidden],#bds-root .walk-floors[hidden]{display:none}
+#bds-root .walk-stick{position:absolute;left:24px;bottom:calc(28px + env(safe-area-inset-bottom));
+  width:120px;height:120px;border-radius:50%;background:rgba(28,25,23,.35);border:2px solid rgba(255,255,255,.7);
+  display:flex;align-items:center;justify-content:center;touch-action:none}
+#bds-root .walk-knob{width:52px;height:52px;border-radius:50%;background:#fff;box-shadow:var(--shadow);pointer-events:none}
+#bds-root .walk-floors{position:absolute;right:16px;bottom:calc(28px + env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:8px}
+#bds-root .walk-floors .btn{justify-content:center;background:var(--pop2)}
+#bds-root .walk-floors .btn:disabled{opacity:.4}
