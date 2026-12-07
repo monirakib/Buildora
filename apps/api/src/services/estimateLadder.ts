@@ -3,6 +3,7 @@ import {
   ESTIMATE_CONFIDENCE,
   EstimateTier,
   KATHA_TO_SQFT,
+  TenderStatus,
   floorAreaSqft,
   type CostLine,
 } from "@buildora/shared";
@@ -111,7 +112,10 @@ async function resolveTier(project: HydratedDocument<ProjectDoc>): Promise<{
 
   // Rung 4: what contractors actually bid. Nothing beats a real price.
   if (tender) {
-    const bids = await Bid.find({ tender: tender._id });
+    // Not while the bids are still sealed: this figure is shown to the owner and
+    // the architect, and the median of a single bid *is* that bid.
+    const sealed = tender.status === TenderStatus.OPEN && tender.deadlineAt.getTime() > Date.now();
+    const bids = sealed ? [] : await Bid.find({ tender: tender._id });
     if (bids.length > 0) {
       // The median bid, so one outlier doesn't set the owner's expectation.
       const totals = bids.map((b) => b.totalBdt).sort((a, b) => a - b);
@@ -165,8 +169,11 @@ async function resolveTier(project: HydratedDocument<ProjectDoc>): Promise<{
       };
     }
 
-    // Rung 3: a published BOQ has real quantities, not area-derived guesses.
-    if (tender.items.length > 0) {
+    // Rung 3: a published BOQ has real quantities, not area-derived guesses. Only
+    // when every line has a price: otherwise the total comes out far too low, or
+    // zero, which used to leave the project with no estimate at all.
+    const fullyPriced = tender.items.every((item) => item.guideRateBdt);
+    if (tender.status !== TenderStatus.DRAFT && tender.items.length > 0 && fullyPriced) {
       const lines: CostLine[] = tender.items.map((item) => ({
         description: item.description,
         category: "Tendered work",
