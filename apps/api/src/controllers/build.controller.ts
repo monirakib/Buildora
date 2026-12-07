@@ -23,6 +23,7 @@ import { ledgerProblem, updateLedger } from "../services/ledgerIntegrity";
 import { notify } from "../services/notifications";
 import { refId } from "../utils/refId";
 import { findProjectOr404 } from "./projects.controller";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Construction: the build contract, its milestone schedule, and the engineer
@@ -224,12 +225,20 @@ export async function getProjectBuild(req: Request, res: Response) {
  */
 export async function listMyBuildContracts(req: Request, res: Response) {
   const me = req.auth!.sub;
-  const contracts = await BuildContract.find({
-    $or: [{ client: me }, { contractor: me }, { engineer: me }],
-  })
-    .sort({ createdAt: -1 })
-    .populate(withParties)
-    .populate({ path: "project", select: "title" });
+  const mine = { $or: [{ client: me }, { contractor: me }, { engineer: me }] };
+  const { skip, limit, pageSize } = paging(req);
+  const find = (status: object) =>
+    BuildContract.find({ ...mine, status })
+      .sort({ createdAt: -1, _id: -1 })
+      .populate(withParties)
+      .populate({ path: "project", select: "title" });
+
+  // Page 1 carries every site still being built, so no inspection can be
+  // missed. Finished and cancelled contracts follow a page at a time.
+  const active = skip === 0 ? await find({ $eq: BuildContractStatus.ACTIVE }) : [];
+  const found = await find({ $ne: BuildContractStatus.ACTIVE }).skip(skip).limit(limit);
+  const { docs, hasMore } = toPage(found, pageSize);
+  const contracts = [...active, ...docs];
 
   // One query for every schedule rather than one per contract. A contract
   // carries about seven stages, so even a busy engineer's list stays small.
@@ -247,6 +256,7 @@ export async function listMyBuildContracts(req: Request, res: Response) {
         return toContractDto(c, project?.title ?? "");
       }),
       milestones: milestones.map(toMilestoneDto),
+      hasMore,
     },
   });
 }

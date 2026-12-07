@@ -11,6 +11,7 @@ import {
 import { Inquiry, type InquiryDoc } from "../models/Inquiry";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
+import { paging, toPage } from "../utils/paging";
 
 /** Roles a land owner can send a contact request to. Suppliers use the marketplace instead. */
 const CONTACTABLE_ROLES = [UserRole.ARCHITECT, UserRole.STRUCTURAL_ENGINEER, UserRole.CONTRACTOR];
@@ -153,6 +154,12 @@ export async function listMyInquiries(req: Request, res: Response) {
       ? { landOwner: req.auth.sub }
       : { professional: req.auth.sub };
 
-  const docs = await Inquiry.find(filter).sort({ createdAt: -1 }).populate(withRefs);
-  return res.json({ data: { inquiries: docs.map(toInquiryDto) } });
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Inquiry.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .populate(withRefs);
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { inquiries: docs.map(toInquiryDto), hasMore } });
 }

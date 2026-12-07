@@ -179,10 +179,14 @@ const productSchema = z.object({
 
 /** GET /api/marketplace/products/mine — the seller's own listings. */
 export async function listMyProducts(req: Request, res: Response) {
-  const docs = await Product.find({ seller: req.auth!.sub })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Product.find({ seller: req.auth!.sub })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate("seller", sellerSelect);
-  return res.json({ data: { products: docs.map(toProduct) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { products: docs.map(toProduct), hasMore } });
 }
 
 /** POST /api/marketplace/products — create a listing. */

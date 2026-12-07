@@ -9,6 +9,7 @@ import {
 import { ProjectDocument, type ProjectDocumentDoc } from "../models/ProjectDocument";
 import type { ProjectDoc } from "../models/Project";
 import { findProjectOr404 } from "./projects.controller";
+import { paging, toPage } from "../utils/paging";
 
 const addDocumentSchema = z.object({
   title: z.string().trim().min(2, "Give the document a title").max(160),
@@ -50,10 +51,14 @@ export async function listProjectDocuments(req: Request, res: Response) {
     return res.status(404).json({ error: { message: "Project not found" } });
   }
 
-  const docs = await ProjectDocument.find({ project: project._id })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await ProjectDocument.find({ project: project._id })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate({ path: "uploader", select: "name" });
-  return res.json({ data: { documents: docs.map(toDocumentDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { documents: docs.map(toDocumentDto), hasMore } });
 }
 
 /**

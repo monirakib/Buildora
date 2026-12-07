@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { isValidObjectId, type HydratedDocument } from "mongoose";
+import { isValidObjectId, Types, type HydratedDocument } from "mongoose";
 import { z } from "zod";
 import {
   ContractStatus,
@@ -27,6 +27,7 @@ import { User } from "../models/User";
 import { hasLiveDispute } from "./disputes.controller";
 import { heldBdt } from "../services/ledgerIntegrity";
 import { notify, preview } from "../services/notifications";
+import { paging, toPage } from "../utils/paging";
 
 /**
  * Structural engineering engagements.
@@ -308,14 +309,37 @@ export async function getForProject(req: Request, res: Response) {
 /** GET /api/structural/mine — engagements the signed-in user is part of. */
 export async function listMyEngagements(req: Request, res: Response) {
   const me = req.auth!.sub;
-  const docs = await StructuralEngagement.find({ $or: [{ client: me }, { engineer: me }] })
-    .sort({ createdAt: -1 })
+  const mine = { $or: [{ client: me }, { engineer: me }] };
+  const open = [StructuralStatus.AWAITING_ESCROW, StructuralStatus.DRAWINGS_IN_PROGRESS];
+  const { skip, limit, pageSize } = paging(req);
+
+  // Page 1 carries every job still open, so none can hide behind "Load more".
+  // Finished and cancelled ones follow a page at a time.
+  const live =
+    skip === 0
+      ? await StructuralEngagement.find({ ...mine, status: { $in: open } })
+          .sort({ createdAt: -1 })
+          .populate(withRefs)
+      : [];
+  const found = await StructuralEngagement.find({ ...mine, status: { $nin: open } })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withRefs);
+  const { docs, hasMore } = toPage(found, pageSize);
 
   const engagements = await Promise.all(
-    docs.map(async (doc) => toEngagementDto(doc, await architectRefOf(doc)))
+    [...live, ...docs].map(async (doc) => toEngagementDto(doc, await architectRefOf(doc)))
   );
-  return res.json({ data: { engagements } });
+
+  // Money received as engineer, added up by the database over every job. The
+  // caller can't total it from one page. (aggregate needs a real ObjectId.)
+  const [sum] = await StructuralEngagement.aggregate<{ total: number }>([
+    { $match: { engineer: new Types.ObjectId(me) } },
+    { $group: { _id: null, total: { $sum: "$releasedToEngineerBdt" } } },
+  ]);
+
+  return res.json({ data: { engagements, hasMore, releasedToMeBdt: sum?.total ?? 0 } });
 }
 
 // ---------------------------------------------------------------------------

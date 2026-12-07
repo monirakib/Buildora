@@ -20,6 +20,7 @@ import { hasLiveDispute } from "./disputes.controller";
 import { heldBdt } from "../services/ledgerIntegrity";
 import { notify } from "../services/notifications";
 import { findProjectOr404 } from "./projects.controller";
+import { paging, toPage } from "../utils/paging";
 
 // Sandbox payment form: the payer picks a channel and types the transaction
 // reference they "paid" with. A real bKash/Nagad integration would replace this.
@@ -164,12 +165,16 @@ export async function getProjectContract(req: Request, res: Response) {
 
 /** GET /api/contracts/mine — contracts where the caller is client or architect. */
 export async function listMyContracts(req: Request, res: Response) {
-  const docs = await Contract.find({
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Contract.find({
     $or: [{ client: req.auth!.sub }, { architect: req.auth!.sub }],
   })
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withRefs);
-  return res.json({ data: { contracts: docs.map(toContractDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { contracts: docs.map(toContractDto), hasMore } });
 }
 
 /**
