@@ -327,7 +327,11 @@ const STRANGER_REQUESTS: Row[] = [
     "otherOwner",
     "POST",
     "/build/:buildContract/change-orders",
-    { title: "Extra floor", description: "The owner asked for one more floor on top of the building", amountDeltaBdt: 1000 },
+    {
+      title: "Extra floor",
+      description: "The owner asked for one more floor on top of the building",
+      amountDeltaBdt: 1000,
+    },
   ],
   ["otherOwner", "POST", "/contracts/:contract/deliverables/0/decide", { decision: "APPROVE" }],
   [
