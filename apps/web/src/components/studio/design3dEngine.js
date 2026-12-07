@@ -438,6 +438,10 @@ function saveVersion(label){
 }
 
 // ── UI utilities ──────────────────────────────────────────────────
+// Saved names and labels are typed by users, so anything put into an HTML string
+// goes through this first. Without it a name like <img onerror=…> would run.
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
 let toastT = null;
 function toast(msg){
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
@@ -3621,7 +3625,7 @@ function fText(label, get, apply){
   const id = 'fd' + fieldReg.length;
   fieldReg.push({ id, get, apply, text: true });
   return `<div class="field"><label style="flex:0 0 auto">${label}</label>
-    <input class="inp" style="flex:1;width:auto" id="${id}" value="${get()}"></div>`;
+    <input class="inp" style="flex:1;width:auto" id="${id}" value="${esc(get())}"></div>`;
 }
 function fToggle(label, get, apply){
   const id = 'fd' + fieldReg.length;
@@ -3831,7 +3835,7 @@ function renderProps(force){
   }
   else {
     const f = floor(), st = stats();
-    h += phead(esc(f.name), U.fmtArea(st.area) + ' · ' + st.count + ' rooms',
+    h += phead(f.name, U.fmtArea(st.area) + ' · ' + st.count + ' rooms',
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>');
     h += `<div class="sec"><div class="sec-t">Level</div>`;
     h += fText('Name', () => f.name, v => { f.name = v; $('#floorChip').textContent = v; });
@@ -3856,8 +3860,8 @@ function renderProps(force){
     if (fs.length){
       h += `<div class="sec"><div class="sec-t">Furnishings</div>` +
         fs.map(g => `<div class="fsch">
-          <div class="fsch-r"><span>${g.room}</span><b>${g.total}</b></div>
-          ${g.items.map(i => `<div class="fsch-i"><span>${i.name}</span><b>${i.n}</b></div>`).join('')}
+          <div class="fsch-r"><span>${esc(g.room)}</span><b>${g.total}</b></div>
+          ${g.items.map(i => `<div class="fsch-i"><span>${esc(i.name)}</span><b>${i.n}</b></div>`).join('')}
         </div>`).join('') + `</div>`;
     }
     h += `<div class="empty" style="padding:12px 0">
@@ -3928,7 +3932,7 @@ function stairCutNote(el){
 }
 
 function phead(t, s, ico){
-  return `<div class="phead"><div class="ico">${ico}</div><div><div class="tt">${t}</div><div class="st">${s}</div></div></div>`;
+  return `<div class="phead"><div class="ico">${ico}</div><div><div class="tt">${esc(t)}</div><div class="st">${s}</div></div></div>`;
 }
 function matCard(id){
   const m = MATS[id] || MATS.plaster;
@@ -3988,7 +3992,6 @@ function renderLib(){
 /** How many search hits to draw before asking for a narrower search. */
 const KIT_HITS = 200;
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 
 function kitSectionHTML(){
   // The manifest is fetched the first time the Library is opened, and this
@@ -4259,7 +4262,7 @@ function renderLayers(){
   h += vs.length ? vs.map(v => `
     <div class="ver">
       <span class="vth" style="background-image:url(${v.thumb || ''})"></span>
-      <span class="vn"><span class="vnm">${v.label}</span><span class="vt">${new Date(v.at).toLocaleString()}</span></span>
+      <span class="vn"><span class="vnm">${esc(v.label)}</span><span class="vt">${new Date(v.at).toLocaleString()}</span></span>
       <button class="btn sm" data-restore="${v.id}">Open</button>
     </div>`).join('')
     : `<div class="empty" style="padding:16px 0"><div class="es">No saved versions yet.<br>⌘S saves one any time.</div></div>`;
@@ -4571,8 +4574,8 @@ function exportPDF(){
           <div>
             <div class="sh">Furnishings</div>
             ${fs.length
-              ? fs.map(g => `<div class="grp row"><span>${g.room}</span><b>${g.total}</b></div>` +
-                  g.items.map(i => `<div class="row sub"><span>${i.name}</span><b>${i.n}</b></div>`).join('')).join('')
+              ? fs.map(g => `<div class="grp row"><span>${esc(g.room)}</span><b>${g.total}</b></div>` +
+                  g.items.map(i => `<div class="row sub"><span>${esc(i.name)}</span><b>${i.n}</b></div>`).join('')).join('')
               : '<div class="sub">Nothing placed on this level.</div>'}
           </div>
         </div></div>
