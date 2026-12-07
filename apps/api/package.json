@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
-    "seed:e2e": "tsx src/scripts/seed-e2e.ts",
+    "demo:server": "tsx src/test/demo-server.ts",
     "rotate:keys": "tsx src/scripts/rotate-keys.ts",
     "seed:permits": "tsx src/scripts/seed-permits.ts",
     "seed:build": "tsx src/scripts/seed-build.ts",
