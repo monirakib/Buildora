@@ -13,6 +13,7 @@ import { formatBdt, landUseLabels } from "@/components/app/projectStatus";
 import { useRegisterAiContext } from "@/lib/useRegisterAiContext";
 import { surfaceClass } from "@/components/ui/surface";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { DistrictOptions } from "@/components/ui/DistrictOptions";
 import { Band, BandHeading } from "@/components/ui/Band";
 import { Reveal } from "@/components/landing/Reveal";
 
@@ -51,7 +52,7 @@ export default function PermitsPage() {
             <BandHeading
               eyebrow="Step one"
               title="What does your plot allow?"
-              lead="Every locality in Dhaka sits in a DAP zone with its own land use, floor-area ratio and height limit. Search yours."
+              lead="Search your area or pick your district, anywhere in Bangladesh. See who approves buildings there, and the land use, floor-area ratio and height limit where they are on record."
             />
           </Reveal>
           <div className="mx-auto mt-12 max-w-3xl">
@@ -64,7 +65,7 @@ export default function PermitsPage() {
             <BandHeading
               eyebrow="Step two"
               title="What will the permit cost?"
-              lead="RAJUK charges by land area, floors and building type. The rates here are the ones the platform administrators keep current."
+              lead="RAJUK charges by land area, floors and building type. These are RAJUK rates for Dhaka, kept current by the platform administrators. Other authorities set their own fees."
             />
           </Reveal>
           <div className="mx-auto mt-12 max-w-3xl">
@@ -77,7 +78,7 @@ export default function PermitsPage() {
             <BandHeading
               eyebrow="Step three"
               title="How the application runs."
-              lead="ECPS is RAJUK's online permit system. These are its steps, in order, with what each one needs from you."
+              lead="ECPS is RAJUK's online permit system. These are its steps, in order, with what each one needs from you. Outside RAJUK's area, ask your approving authority how to apply."
             />
           </Reveal>
           <div className="mx-auto mt-12 max-w-3xl">
@@ -89,9 +90,10 @@ export default function PermitsPage() {
   );
 }
 
-/** Search the admin-maintained DAP zone records by area name or zone code. */
+/** Search the admin-maintained zone records by area, zone code or district. */
 function DapChecker() {
   const [search, setSearch] = useState("");
+  const [district, setDistrict] = useState("");
   const [zones, setZones] = useState<DapZone[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +103,7 @@ function DapChecker() {
     setLoading(true);
     const timer = setTimeout(async () => {
       try {
-        setZones(await listDapZones(search));
+        setZones(await listDapZones(search, district));
         setError(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load zones");
@@ -110,26 +112,36 @@ function DapChecker() {
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, district]);
 
   const katha = Number(landKatha) || 0;
 
   return (
     <div className={cardClass}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search your area. Dhanmondi, Gulshan, Uttara…"
+          placeholder="Search your area, e.g. Sylhet"
+          aria-label="Search your area"
           className={inputClass}
         />
+        <select
+          value={district}
+          onChange={(e) => setDistrict(e.target.value)}
+          aria-label="District"
+          className={inputClass}
+        >
+          <option value="">All 64 districts</option>
+          <DistrictOptions />
+        </select>
         <input
           type="number"
           min="0"
           step="0.5"
           value={landKatha}
           onChange={(e) => setLandKatha(e.target.value)}
-          placeholder="Your plot size in katha (optional)"
+          placeholder="Plot size in katha (optional)"
           className={inputClass}
         />
       </div>
@@ -140,13 +152,16 @@ function DapChecker() {
         <ListSkeleton rows={3} className="mt-4" />
       ) : zones.length === 0 ? (
         <p className="mt-4 text-sm text-stone-600 dark:text-slate-400">
-          No zone matched, try a different spelling, or ask a supervisor to add your area.
+          No record matched. Try picking your district instead, or ask a supervisor to add your
+          area.
         </p>
       ) : (
-        <ul className="mt-4 flex flex-col gap-3">
+        // Scrolls inside the card, so 70+ records don't stretch the page.
+        <ul className="mt-4 flex max-h-[34rem] flex-col gap-3 overflow-y-auto">
           {zones.map((z) => {
             // FAR × plot area = the total floor area the zone allows.
-            const allowedFloorAreaSqm = katha > 0 ? z.maxFar * katha * KATHA_TO_SQM : null;
+            const allowedFloorAreaSqm =
+              katha > 0 && z.maxFar != null ? z.maxFar * katha * KATHA_TO_SQM : null;
             return (
               <li
                 key={z.id}
@@ -159,24 +174,40 @@ function DapChecker() {
                       {z.zoneCode}
                     </span>
                   </p>
-                  <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
-                    {landUseLabels[z.landUse] ?? z.landUse}
-                  </span>
+                  {z.landUse && (
+                    <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                      {landUseLabels[z.landUse] ?? z.landUse}
+                    </span>
+                  )}
                 </div>
-                <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
-                  <div>
-                    <dt className="text-xs text-stone-500 dark:text-slate-500">Max FAR</dt>
-                    <dd className="mt-0.5 font-bold">{z.maxFar}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-stone-500 dark:text-slate-500">Ground coverage</dt>
-                    <dd className="mt-0.5 font-bold">{z.maxGroundCoveragePct}%</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-stone-500 dark:text-slate-500">Max floors</dt>
-                    <dd className="mt-0.5 font-bold">{z.maxFloors ?? "-"}</dd>
-                  </div>
-                </dl>
+                {z.authority && (
+                  <p className="mt-1 text-sm text-stone-600 dark:text-slate-400">
+                    Plans approved by <strong>{z.authority}</strong>
+                  </p>
+                )}
+                {z.maxFar != null ? (
+                  <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
+                    <div>
+                      <dt className="text-xs text-stone-500 dark:text-slate-500">Max FAR</dt>
+                      <dd className="mt-0.5 font-bold">{z.maxFar}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-stone-500 dark:text-slate-500">
+                        Ground coverage
+                      </dt>
+                      <dd className="mt-0.5 font-bold">{z.maxGroundCoveragePct}%</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-stone-500 dark:text-slate-500">Max floors</dt>
+                      <dd className="mt-0.5 font-bold">{z.maxFloors ?? "-"}</dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="mt-3 rounded-xl bg-stone-500/5 px-3 py-2 text-sm text-stone-600 dark:bg-white/5 dark:text-slate-400">
+                    No FAR or ground coverage limit on record. Confirm both with the approving
+                    authority before designing.
+                  </p>
+                )}
                 {allowedFloorAreaSqm != null && (
                   <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
                     On {katha} katha you could build up to{" "}

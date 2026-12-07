@@ -21,6 +21,7 @@ function authed(token: string) {
 
 export interface BriefCoachInput {
   areaName: string;
+  address?: string;
   landAreaKatha?: number;
   buildingType?: string;
   floors?: number;

@@ -17,6 +17,8 @@ import { landUseLabels, buildingTypeLabels } from "@/components/app/projectStatu
 export interface DapZoneCardProps {
   /** Locality to look up, e.g. "Dhanmondi". */
   areaName: string;
+  /** The map pin's full address, if there is one; it names the district. */
+  address?: string;
   /** Plot size from the form, as the raw field string. */
   landAreaKatha: string;
   /** Planned floors from the form, as the raw field string. */
@@ -31,6 +33,7 @@ const sqm = (n: number) => `${Math.round(n).toLocaleString("en-IN")} m²`;
 
 export function DapZoneCard({
   areaName,
+  address = "",
   landAreaKatha,
   floors,
   buildingType,
@@ -42,7 +45,7 @@ export function DapZoneCard({
 
   const area = areaName.trim();
 
-  // Held in a ref so the effect below can stay keyed on the area alone. Pages
+  // Held in a ref so the effect below can stay keyed on the place alone. Pages
   // pass an inline arrow that changes identity every render, and depending on
   // it would restart the debounce timer forever.
   const onZoneRef = useRef(onZone);
@@ -61,7 +64,7 @@ export function DapZoneCard({
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const found = await findDapZoneFor(area, controller.signal);
+        const found = await findDapZoneFor(area, address, controller.signal);
         setZone(found);
         setChecked(true);
         onZoneRef.current?.(found);
@@ -80,7 +83,7 @@ export function DapZoneCard({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [area]);
+  }, [area, address]);
 
   if (area.length < 2) return null;
 
@@ -105,6 +108,19 @@ export function DapZoneCard({
     ) : null;
   }
 
+  // A record with no limits: say who to ask, and show no numbers.
+  if (zone.maxFar == null || zone.maxGroundCoveragePct == null) {
+    return (
+      <p className="rounded-xl bg-stone-500/5 px-4 py-3 text-sm text-stone-600 dark:bg-white/5 dark:text-slate-400">
+        <strong>{zone.areaName}</strong>: no FAR or ground coverage limit is on record.
+        {zone.maxFloors && ` At most ${zone.maxFloors} floors.`}
+        {zone.authority && ` Plans are approved by ${zone.authority}.`} {zone.notes} You can still
+        post the brief.
+      </p>
+    );
+  }
+
+  const authority = zone.authority ?? "RAJUK";
   const katha = Number(landAreaKatha) || 0;
   const plotSqm = katha * KATHA_TO_SQM;
   // FAR is the multiple of the plot area you may build in total; ground
@@ -120,7 +136,7 @@ export function DapZoneCard({
     maxFloorAreaSqm != null && wantedFloors > 0 ? maxFloorAreaSqm / wantedFloors : null;
 
   // A commercial building in a residential zone needs a change of use, so say so.
-  const useMismatch = !!buildingType && buildingType !== zone.landUse;
+  const useMismatch = !!buildingType && !!zone.landUse && buildingType !== zone.landUse;
 
   return (
     <div className="rounded-xl border border-amber-500/30 bg-amber-400/10 px-4 py-3.5">
@@ -134,9 +150,11 @@ export function DapZoneCard({
             ({zone.areaName})
           </span>
         </p>
-        <span className="rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
-          {landUseLabels[zone.landUse] ?? zone.landUse}
-        </span>
+        {zone.landUse && (
+          <span className="rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+            {landUseLabels[zone.landUse] ?? zone.landUse}
+          </span>
+        )}
       </div>
 
       <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
@@ -168,11 +186,11 @@ export function DapZoneCard({
 
       {overFloorLimit && (
         <p className="mt-2.5 rounded-lg bg-rose-500/15 px-3 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300">
-          {`You've planned ${wantedFloors} floors, but ${zone.zoneCode} allows at most ${zone.maxFloors}. RAJUK would refuse this as it stands.`}
+          {`You've planned ${wantedFloors} floors, but ${zone.zoneCode} allows at most ${zone.maxFloors}. ${authority} would refuse this as it stands.`}
         </p>
       )}
 
-      {useMismatch && (
+      {useMismatch && zone.landUse && (
         <p className="mt-2.5 text-xs font-semibold text-stone-600 dark:text-slate-300">
           {`This zone is marked ${(landUseLabels[zone.landUse] ?? zone.landUse).toLowerCase()}, but you've chosen a ${(buildingTypeLabels[buildingType] ?? buildingType).toLowerCase()} building, that needs a change-of-use approval.`}
         </p>
@@ -183,7 +201,7 @@ export function DapZoneCard({
       )}
 
       <p className="mt-2.5 text-xs text-stone-500 dark:text-slate-400">
-        Guidance only. RAJUK decides. See the{" "}
+        Guidance only. {authority} decides. See the{" "}
         <a href="/permits" className="font-bold text-amber-700 hover:underline dark:text-amber-400">
           permit tools
         </a>{" "}

@@ -20,7 +20,7 @@ import { FeeRule } from "../models/FeeRule";
 import { CostEstimateSnapshot } from "../models/CostEstimateSnapshot";
 import { canViewProject } from "../controllers/projects.controller";
 import { canViewBuild } from "../controllers/build.controller";
-import { findZoneForArea } from "./dapZones";
+import { describeZoneRules, findZoneForArea } from "./dapZones";
 import { findConflict, searchRulebook } from "./rulebook";
 
 /**
@@ -126,7 +126,7 @@ const lookupDapZone: AiTool = {
   spec: {
     name: "lookup_dap_zone",
     description:
-      "Look up the RAJUK DAP zoning limits for an area of Dhaka: maximum FAR, maximum ground coverage and maximum floors. Use this before saying anything about what may be built on a plot.",
+      "Look up the zoning record for an area or district anywhere in Bangladesh: who approves building plans, and the maximum FAR, ground coverage and floors where on record. Use this before saying anything about what may be built on a plot.",
     parameters: {
       type: "object",
       properties: { area: { type: "string", description: "Area name, e.g. Dhanmondi" } },
@@ -144,10 +144,7 @@ const lookupDapZone: AiTool = {
 
     return [
       `Zone: ${zone.areaName} (${zone.zoneCode})`,
-      `Land use: ${zone.landUse}`,
-      `Max FAR: ${zone.maxFar}`,
-      `Max ground coverage: ${zone.maxGroundCoveragePct}%`,
-      zone.maxFloors ? `Max floors: ${zone.maxFloors}` : "Max floors: not specified",
+      `Rules: ${describeZoneRules(zone)}`,
       zone.notes ? `Notes: ${zone.notes}` : "",
     ]
       .filter(Boolean)

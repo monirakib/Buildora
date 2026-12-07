@@ -7,23 +7,28 @@ function authed(token: string) {
 
 // ---------- Public tools ----------
 
-/** GET /api/permits/dap-zones?search= — public zone lookup. */
-export async function listDapZones(search: string): Promise<DapZone[]> {
-  const q = search ? `?search=${encodeURIComponent(search)}` : "";
-  const res = await request<{ data: { zones: DapZone[] } }>(`/api/permits/dap-zones${q}`);
+/** GET /api/permits/dap-zones?search=&district= — public zone lookup. */
+export async function listDapZones(search: string, district = ""): Promise<DapZone[]> {
+  const q = new URLSearchParams({ search, district });
+  const res = await request<{ data: { zones: DapZone[] } }>(`/api/permits/dap-zones?${q}`);
   return res.data.zones;
 }
 
 /**
  * GET /api/permits/dap-zone-for — the single zone governing a locality, or null
  * when no zone record covers it. Used by the brief form once the plot's area is
- * known; the wider /dap-zones search is for people browsing by hand.
+ * known; the wider /dap-zones search is for people browsing by hand. `address`
+ * is the map pin's full address, which tells the server the district.
  */
-export async function findDapZoneFor(area: string, signal?: AbortSignal): Promise<DapZone | null> {
-  const res = await request<{ data: { zone: DapZone | null } }>(
-    `/api/permits/dap-zone-for?area=${encodeURIComponent(area)}`,
-    { signal }
-  );
+export async function findDapZoneFor(
+  area: string,
+  address = "",
+  signal?: AbortSignal
+): Promise<DapZone | null> {
+  const q = new URLSearchParams({ area, address });
+  const res = await request<{ data: { zone: DapZone | null } }>(`/api/permits/dap-zone-for?${q}`, {
+    signal,
+  });
   return res.data.zone;
 }
 

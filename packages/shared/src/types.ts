@@ -1006,14 +1006,22 @@ export interface CallStatusPayload {
 /** An admin-maintained DAP zone record (the rules, not hardcoded). */
 export interface DapZone {
   id: string;
-  /** Locality the zone covers, e.g. "Dhanmondi". */
+  /** Locality the zone covers, e.g. "Dhanmondi", or a district's own name. */
   areaName: string;
   zoneCode: string;
-  landUse: LandUse;
+  /** One of BD_ALL_DISTRICTS. Records added before districts may lack it. */
+  district?: string;
+  /** Who approves building plans there, e.g. "RAJUK". */
+  authority?: string;
+  /*
+   * The limits below are absent when nothing official is on record for the
+   * area. Show "not on record" then, never a guess.
+   */
+  landUse?: LandUse;
   /** Maximum floor-area ratio allowed on a plot. */
-  maxFar: number;
+  maxFar?: number;
   /** Maximum ground coverage as a percentage of the plot. */
-  maxGroundCoveragePct: number;
+  maxGroundCoveragePct?: number;
   maxFloors?: number;
   notes?: string;
 }
