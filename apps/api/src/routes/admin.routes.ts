@@ -12,6 +12,12 @@ import {
   setProductActive,
   updateUserRole,
 } from "../controllers/admin.controller";
+import {
+  deleteRuleDocument,
+  listRuleDocuments,
+  readRuleFile,
+  uploadRuleDocument,
+} from "../controllers/rulebook.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 
@@ -22,6 +28,10 @@ adminRouter.use(requireAuth, requireRole(UserRole.ADMIN));
 
 adminRouter.get("/overview", getOverview);
 adminRouter.get("/monitoring", getMonitoring);
+// The building rule documents the assistant answers from.
+adminRouter.get("/rulebook", listRuleDocuments);
+adminRouter.post("/rulebook", readRuleFile, uploadRuleDocument);
+adminRouter.delete("/rulebook/:id", deleteRuleDocument);
 adminRouter.get("/users", listUsers);
 adminRouter.patch("/users/:id/role", updateUserRole);
 adminRouter.post("/users/:id/revoke-sessions", revokeUserSessions);
