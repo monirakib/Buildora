@@ -48,6 +48,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { furnishRoom } from "../../lib/furnishRoom";
 
 /**
  * Start the studio inside `root` and return the function that shuts it down.
@@ -4800,7 +4801,10 @@ function layoutSummary(){
 function renderAI(){
   const b = $('#tab-ai');
   $('#aiInRow').style.display = 'flex';
-  b.innerHTML = `<div class="chip-row">
+  const furnishButton = canEdit
+    ? '<button class="btn primary" id="aiFurnish" style="width:100%;justify-content:center;margin-bottom:10px">✦ Furnish empty rooms</button>'
+    : '';
+  b.innerHTML = furnishButton + `<div class="chip-row">
       <button class="chip" data-q="layout">Suggest a 3-bed layout</button>
       <button class="chip" data-q="review">Review my plan</button>
       <button class="chip" data-q="vent">Ventilation for Dhaka</button>
@@ -4817,7 +4821,91 @@ function renderAI(){
     }[c.dataset.q];
     $('#aiInput').value = q; sendAI();
   });
+  const furnish = b.querySelector('#aiFurnish');
+  if (furnish) furnish.onclick = () => furnishEmptyRooms(furnish);
 }
+
+// ── AI furnishing ─────────────────────────────────────────────────
+// The server asks a model what each empty room should hold; lib/furnishRoom
+// decides where the pieces go. Rooms that already have furniture are left
+// alone, and one Undo takes it all back.
+const emptyRooms = () => rooms().filter(r =>
+  !els().some(e => e.type === 'furniture' && pointInPoly([e.x, e.z], r.poly)));
+
+/** Doorways, windows, stairs and columns on this floor: furniture keeps off them. */
+function keepClear(){
+  const out = [];
+  for (const e of els()){
+    if (e.type === 'door' || e.type === 'window'){
+      const w = byId(e.host);
+      if (!w) continue;
+      const [x, z] = V.add(w.a, V.mul(wallDir(w), e.off));
+      // A door needs its own width of floor on both sides. A window only
+      // matters to furniture tall enough to cover it.
+      const reach = e.type === 'door' ? e.w * 2 : 2.4;
+      out.push({ corners: rectAt(x, z, e.w + 0.4, reach + w.t, wallAngle(w)),
+                 sill: e.type === 'window' ? e.sill : undefined });
+    }
+    else if (e.type === 'stairs') out.push({ corners: stairRect(e) });
+    else if (e.type === 'column') out.push({ corners: rectAt(e.x, e.z, e.w, e.d, e.rot) });
+  }
+  return out;
+}
+
+async function furnishEmptyRooms(button){
+  const empty = emptyRooms().slice(0, 20);
+  if (!empty.length){
+    toast(rooms().length ? 'Every room already has furniture' : 'Draw a room first');
+    return;
+  }
+  const pieces = CATALOG.filter(c => !c.mountY);          // wall-hung items need no floor
+  const before = JSON.stringify(els());
+  const span = values => Math.round((Math.max(...values) - Math.min(...values)) * 10) / 10;
+  button.disabled = true; button.textContent = 'Choosing furniture…';
+  try {
+    const answer = await api.furnish(
+      empty.map(r => ({ name: r.name.slice(0, 40) || 'Room',
+                        widthFt: span(r.poly.map(p => p[0])), depthFt: span(r.poly.map(p => p[1])) })),
+      pieces.map(c => ({ id: c.id, widthFt: c.w, depthFt: c.d })));
+    if (disposed) return;
+    if (JSON.stringify(els()) !== before){ toast('The plan changed meanwhile. Press it again'); return; }
+
+    beginChange();
+    const blocked = keepClear();
+    const wallHalf = Math.max(...walls().map(w => w.t)) / 2;
+    const report = [];
+    let count = 0, missed = 0;
+    empty.forEach((room, i) => {
+      const chosen = (answer.rooms[i] || []).map(id => pieces.find(c => c.id === id)).filter(Boolean)
+        .map(c => ({ sub: c.id, w: c.w, d: c.d, h: c.h }));
+      const { placed, left } = furnishRoom(room.poly, chosen, blocked, wallHalf);
+      placed.forEach(p => els().push({ id: uid(), type:'furniture', mat: null, mountY: 0, ...p }));
+      count += placed.length; missed += left.length;
+      if (placed.length) report.push(room.name + ': ' + placed.map(p => catItem(p.sub).name).join(', '));
+    });
+    if (!count){ toast('Nothing suitable fits in those rooms'); return; }
+    commit();
+
+    // textContent, not innerHTML: room names are typed by users.
+    const note = document.createElement('div');
+    note.className = 'ai-m'; note.style.whiteSpace = 'pre-line';
+    note.textContent = [
+      'Placed ' + count + ' pieces' + (answer.source === 'ai'
+        ? ' chosen by AI.'
+        : '. The AI was unavailable, so these are standard sets.'),
+      ...report,
+      missed ? missed + ' piece(s) did not fit.' : '',
+      'Press Undo to take it back.'
+    ].filter(Boolean).join('\n');
+    $('#aiMsgs').appendChild(note);
+    note.scrollIntoView({ block: 'nearest' });
+  } catch (err){
+    toast(err.message || 'Could not furnish the rooms');
+  } finally {
+    button.disabled = false; button.textContent = '✦ Furnish empty rooms';
+  }
+}
+
 async function sendAI(){
   const inp = $('#aiInput'), text = inp.value.trim();
   if (!text || aiBusy) return;

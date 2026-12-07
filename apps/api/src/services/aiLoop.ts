@@ -1,4 +1,4 @@
-import type { AiSuggestedAction } from "@buildora/shared";
+import type { AiSuggestedAction, RuleEvidence } from "@buildora/shared";
 import type { AuthPayload } from "../middleware/auth";
 import { askAi, type AiMessage, type AiToolSpec } from "./ai";
 
@@ -25,9 +25,15 @@ export interface AiTool {
   roles?: string[];
   /**
    * Runs the lookup. `actions` is the collecting array a tool can push a
-   * suggested button onto; most tools ignore it.
+   * suggested button onto, and `evidence` collects the rule passages an answer
+   * cites; most tools ignore both.
    */
-  run(args: unknown, auth: AuthPayload, actions: AiSuggestedAction[]): Promise<string>;
+  run(
+    args: unknown,
+    auth: AuthPayload,
+    actions: AiSuggestedAction[],
+    evidence: RuleEvidence
+  ): Promise<string>;
 }
 
 export interface AiConversationResult {
@@ -35,6 +41,8 @@ export interface AiConversationResult {
   actions: AiSuggestedAction[];
   /** Which lookups actually ran, so the UI (and a demo) can show the work. */
   usedTools: string[];
+  /** Set when the rulebook was searched. */
+  evidence?: RuleEvidence;
 }
 
 /**
@@ -55,6 +63,7 @@ export async function runAiConversation(opts: {
   const messages = [...opts.messages];
   const actions: AiSuggestedAction[] = [];
   const usedTools: string[] = [];
+  const evidence: RuleEvidence = { confidence: "NONE", citations: [] };
 
   // Same question twice in one turn gets the same answer without a second trip
   // to Mongo. Keyed on name + arguments, and thrown away when the turn ends.
@@ -71,7 +80,8 @@ export async function runAiConversation(opts: {
     });
 
     if (reply.toolCalls.length === 0) {
-      return { reply: reply.text, actions, usedTools };
+      const searched = usedTools.includes("search_rulebook");
+      return { reply: reply.text, actions, usedTools, ...(searched ? { evidence } : {}) };
     }
 
     // The model's own message has to go back with its tool_calls attached —
@@ -92,7 +102,7 @@ export async function runAiConversation(opts: {
         } else {
           try {
             const args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
-            result = await tool.run(args, auth, actions);
+            result = await tool.run(args, auth, actions, evidence);
           } catch (err) {
             // A failed lookup must never take the whole chat down with it. The
             // model reads this and apologises in prose, which is a much better

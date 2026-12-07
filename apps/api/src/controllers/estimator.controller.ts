@@ -4,6 +4,7 @@ import {
   EstimateTier,
   type CostEstimate,
   type EstimateSnapshot,
+  type LiveEstimate,
   type PriceResolution,
   type PriceSource,
   type PricingProvenance,
@@ -14,6 +15,7 @@ import { refreshEstimate } from "../services/estimateLadder";
 import { compareMedians, currentCategoryMedians } from "../services/marketDrift";
 import { refreshInBackgroundIfDue } from "../services/priceRefresh";
 import { CostEstimateSnapshot, type PricingProvenanceDoc } from "../models/CostEstimateSnapshot";
+import { canViewPlans } from "./floorplans.controller";
 import { findProjectOr404 } from "./projects.controller";
 
 /**
@@ -178,6 +180,37 @@ Do not invent numbers that are not above. Do not give advice about hiring. Never
     console.error("[estimator] narrative unavailable:", err instanceof Error ? err.message : err);
     return undefined;
   }
+}
+
+/**
+ * GET /api/projects/:id/estimate/latest — the figures only, for the design
+ * studio to show while the architect draws. Pure arithmetic with no model call,
+ * so it is safe to ask after every save.
+ */
+export async function latestEstimate(req: Request, res: Response) {
+  const project = await findProjectOr404(req.params.id!, res);
+  if (!project) return;
+  // The same people who may open the drawing: owner, engaged architect, admin.
+  if (!canViewPlans(project, req.auth!)) {
+    return res.status(404).json({ error: { message: "Project not found" } });
+  }
+
+  const snapshot = (await refreshEstimate(project))?.snapshot;
+  // Null until the BOQ rates are set up; the studio then shows nothing.
+  const estimate: LiveEstimate | null = snapshot
+    ? {
+        tier: snapshot.tier,
+        areaSqft: snapshot.areaSqft,
+        totalBdt: snapshot.totalBdt,
+        perSqftBdt: snapshot.perSqftBdt,
+        rangeLowBdt: snapshot.rangeLowBdt,
+        rangeHighBdt: snapshot.rangeHighBdt,
+        budgetMinBdt: project.budgetMinBdt,
+        budgetMaxBdt: project.budgetMaxBdt,
+      }
+    : null;
+
+  return res.json({ data: { estimate } });
 }
 
 /**

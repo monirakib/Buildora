@@ -5,6 +5,7 @@ import type { StudioDesign, StudioLoadResult, StudioVersionSummary } from "@buil
 import { deleteFloorPlan, listFloorPlans, saveFloorPlan } from "@/lib/apiFloorPlans";
 import {
   askStudioAdvisor,
+  chooseFurniture,
   getStudioVersion,
   loadStudio,
   saveStudio,
@@ -14,6 +15,7 @@ import { studioFloorToPlanInput, type StudioMirrorFloor } from "@/lib/studioToFl
 import type { ThemeMode } from "@/lib/frames";
 import { useSession } from "@/store/useSession";
 import { useTheme } from "@/store/useTheme";
+import { PLANS_SAVED_EVENT, StudioCost } from "./StudioCost";
 import "./design3d.css";
 
 /**
@@ -277,6 +279,8 @@ export function StudioShell({ projectId }: { projectId: string }) {
 
         {/* ══════════ STATUS BAR ══════════ */}
         <footer className="statusbar">
+          {/* First, so it stays on screen on a phone, where the bar scrolls. */}
+          <StudioCost projectId={projectId} />
           <button className="sb-btn on" id="sbSnapGrid" title="Snap to grid">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg> Grid snap
           </button>
@@ -332,6 +336,10 @@ function makeApi(projectId: string) {
       grounding: string,
       messages: { role: "user" | "assistant"; content: string }[]
     ) => askStudioAdvisor(projectId, system, grounding, messages),
+    furnish: (
+      rooms: Parameters<typeof chooseFurniture>[1],
+      catalog: Parameters<typeof chooseFurniture>[2]
+    ) => chooseFurniture(projectId, rooms, catalog),
     // The studio's day/night button flips the *whole app*, so it goes through
     // the store the navbar's toggle already uses rather than touching the
     // `dark` class itself. `useTheme` seeds its state from the class once, at
@@ -385,5 +393,8 @@ function makeMirror(projectId: string) {
       }
     }
     lastFloorCount = floors.length;
+
+    // Tells the cost figure in the status bar to reload.
+    window.dispatchEvent(new Event(PLANS_SAVED_EVENT));
   };
 }

@@ -80,7 +80,12 @@ describe("Gemini fallback with tools", () => {
 
     expect(result.reply).toBe("Up to FAR 3.5.");
     expect(result.usedTools).toEqual(["get_zone"]);
-    expect(run).toHaveBeenLastCalledWith({ area: "Uttara" }, expect.anything(), expect.anything());
+    expect(run).toHaveBeenLastCalledWith(
+      { area: "Uttara" },
+      expect.anything(),
+      expect.anything(),
+      expect.anything()
+    );
 
     // Both tools are declared; the one without inputs has no parameter schema.
     const declared = sent.gemini[0].tools[0].functionDeclarations;
@@ -99,6 +104,15 @@ describe("Gemini fallback with tools", () => {
 
     // The second round tries Groq again, which must not see Gemini's field.
     expect(JSON.stringify(sent.groq[1])).not.toContain("thoughtSignature");
+  });
+
+  it("takes over when Groq has retired the model", async () => {
+    fakeProviders(
+      [json({ error: { code: "model_not_found" } }, 404)],
+      [geminiReply({ text: "Still here." })]
+    );
+
+    expect((await ask()).reply).toBe("Still here.");
   });
 
   it("takes over after Groq has already asked for lookups", async () => {

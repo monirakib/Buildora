@@ -27,7 +27,8 @@
     "report:indexes": "tsx src/scripts/report-indexes.ts",
     "prune:indexes": "tsx src/scripts/prune-indexes.ts",
     "backup": "tsx src/scripts/backup.ts",
-    "restore": "tsx src/scripts/restore.ts"
+    "restore": "tsx src/scripts/restore.ts",
+    "eval:rulebook": "tsx src/scripts/eval-rulebook.ts"
   },
   "dependencies": {
     "@buildora/shared": "workspace:*",
@@ -46,6 +47,7 @@
     "node-cron": "^4.6.0",
     "nodemailer": "^9.0.5",
     "socket.io": "^4.8.1",
+    "unpdf": "^2.2.3",
     "web-push": "^3.6.7",
     "zod": "^4.4.3"
   },

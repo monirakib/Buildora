@@ -3,6 +3,7 @@ import type {
   AchievementEntry,
   AiChatContext,
   AiSuggestedAction,
+  RuleEvidence,
   EducationEntry,
   IabCheck,
   Inquiry,
@@ -639,6 +640,8 @@ export async function decideVerificationRequest(
 export interface AssistantMessage {
   role: "user" | "model";
   content: string;
+  /** Rulebook sources behind an answer. */
+  evidence?: RuleEvidence;
 }
 
 export type { AiChatContext };
@@ -652,6 +655,7 @@ export interface AssistantReply {
   reply: string;
   actions: AiSuggestedAction[];
   usedTools: string[];
+  evidence?: RuleEvidence;
 }
 
 /**
@@ -682,6 +686,7 @@ export async function assistantChat(
     reply: res.data.reply,
     actions: res.data.actions ?? [],
     usedTools: res.data.usedTools ?? [],
+    evidence: res.data.evidence,
   };
 }
 

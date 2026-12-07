@@ -258,6 +258,19 @@ export interface MarketDrift {
 /* ---------- Estimate snapshots ---------- */
 
 /** One stored estimate, so the owner can watch the figure tighten over time. */
+/** The cost figures the design studio shows while a building is being drawn. */
+export interface LiveEstimate {
+  tier: EstimateTier;
+  /** All floors together. */
+  areaSqft: number;
+  totalBdt: number;
+  perSqftBdt: number;
+  rangeLowBdt: number;
+  rangeHighBdt: number;
+  budgetMinBdt?: number;
+  budgetMaxBdt?: number;
+}
+
 export interface EstimateSnapshot {
   id: string;
   tier: EstimateTier;
