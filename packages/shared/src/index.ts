@@ -7,6 +7,7 @@ export * from "./delivery";
 export * from "./enums";
 export * from "./floorplan";
 export * from "./inspection";
+export * from "./materials";
 export * from "./meetings";
 export * from "./nid";
 export * from "./payments";

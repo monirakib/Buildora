@@ -55,6 +55,7 @@ import {
 import { listProjectDisputes } from "../controllers/disputes.controller";
 import { estimateProject, latestEstimate } from "../controllers/estimator.controller";
 import { chooseFurniture } from "../controllers/furnish.controller";
+import { getDesignMaterials } from "../controllers/materials.controller";
 import { draftProposal } from "../controllers/aiCoach.controller";
 import {
   disableProjectShare,
@@ -152,6 +153,9 @@ projectsRouter.put("/:id/studio", requireVerified, saveStudioDesign);
 // Before "/:id/studio/versions/:vid", so "versions" is never read as an id.
 projectsRouter.post("/:id/studio/versions", requireVerified, saveStudioVersion);
 projectsRouter.get("/:id/studio/versions/:vid", getStudioVersion);
+
+// The materials the drawing needs, matched to marketplace listings.
+projectsRouter.get("/:id/materials", getDesignMaterials);
 
 // Contractor tendering and the build contract that follows an award.
 projectsRouter.get(
