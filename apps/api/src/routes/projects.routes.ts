@@ -53,7 +53,7 @@ import {
   listAttendance,
 } from "../controllers/attendance.controller";
 import { listProjectDisputes } from "../controllers/disputes.controller";
-import { estimateProject } from "../controllers/estimator.controller";
+import { estimateProject, latestEstimate } from "../controllers/estimator.controller";
 import { draftProposal } from "../controllers/aiCoach.controller";
 import {
   disableProjectShare,
@@ -120,6 +120,7 @@ projectsRouter.get("/:id/ecps", getEcpsApplication);
 projectsRouter.post("/:id/ecps", startEcpsApplication);
 projectsRouter.get("/:id/disputes", listProjectDisputes);
 projectsRouter.post("/:id/estimate", aiInlineLimit, aiDailyBudget, estimateProject);
+projectsRouter.get("/:id/estimate/latest", latestEstimate);
 projectsRouter.get("/:id/attendance", listAttendance);
 projectsRouter.post("/:id/attendance", checkIn);
 projectsRouter.post("/:id/attendance/:checkInId/out", checkOut);
