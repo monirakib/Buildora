@@ -154,6 +154,8 @@ function MessagesInner() {
 
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
   const startCall = useCall((s) => s.start);
   const callPhase = useCall((s) => s.phase);
 
@@ -171,8 +173,8 @@ function MessagesInner() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (mounted && (!user || !token)) router.replace("/auth");
-  }, [mounted, user, token, router]);
+    if (mounted && bootstrapped && (!user || !token)) router.replace("/auth");
+  }, [bootstrapped, mounted, user, token, router]);
 
   const loadInbox = useCallback(async () => {
     if (!token) return;

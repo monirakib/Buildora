@@ -24,6 +24,8 @@ export default function ProjectStudioPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
   const user = useSession((s) => s.user);
 
   // The session is restored from a refresh cookie after hydration, so the first
@@ -33,9 +35,9 @@ export default function ProjectStudioPage() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!token || !user) router.replace("/auth");
-  }, [mounted, token, user, router]);
+  }, [bootstrapped, mounted, token, user, router]);
 
   if (!mounted || !token || !user) {
     return <ListSkeleton rows={3} className="p-10" />;

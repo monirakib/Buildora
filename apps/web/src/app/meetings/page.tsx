@@ -55,6 +55,8 @@ export default function MeetingsPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
   const startCall = useCall((s) => s.start);
 
   const [meetings, setMeetings] = useState<Meeting[]>([]);
@@ -70,7 +72,7 @@ export default function MeetingsPage() {
   }, [token]);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!user || !token) {
       router.replace("/auth");
       return;
@@ -78,7 +80,7 @@ export default function MeetingsPage() {
     reload()
       .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load your meetings"))
       .finally(() => setLoading(false));
-  }, [mounted, user, token, router, reload]);
+  }, [bootstrapped, mounted, user, token, router, reload]);
 
   const isArchitect = user?.role === UserRole.ARCHITECT;
   const now = Date.now();

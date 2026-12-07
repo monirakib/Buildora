@@ -100,6 +100,8 @@ export default function ProjectDetailPage() {
   const searchParams = useSearchParams();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  // False until the login has been restored after a page load (see SessionSync).
+  const bootstrapped = useSession((s) => s.bootstrapped);
 
   const [project, setProject] = useState<Project | null>(null);
   const [contract, setContract] = useState<Contract | null>(null);
@@ -174,13 +176,13 @@ export default function ProjectDetailPage() {
   }, [token, params.id, user]);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !bootstrapped) return;
     if (!user || !token) {
       router.replace("/auth");
       return;
     }
     load();
-  }, [mounted, user, token, router, load]);
+  }, [bootstrapped, mounted, user, token, router, load]);
 
   const isOwner = !!user && !!project && user.id === project.owner.id;
   const isAssignedArchitect = !!user && !!project && user.id === project.architect?.id;
