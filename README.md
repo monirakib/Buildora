@@ -117,6 +117,15 @@ For your own documents, put them in a folder with an `eval.json` like
 [`apps/api/eval/sample/eval.json`](apps/api/eval/sample/eval.json) and pass the
 folder's path. It uses a temporary database, never the real one.
 
+## In the design studio
+
+- **Live cost.** The status bar shows the build cost range and compares it with
+  the owner's budget. It updates a few seconds after the drawing changes.
+- **Furnish empty rooms** (✦ AI tab, architect only). The AI chooses furniture
+  for each empty room and the studio places it, keeping doorways clear. Rooms
+  that already have furniture are left alone, and Undo takes it back. If no AI
+  model answers, standard furniture sets are used.
+
 ## Deployment
 
 Two halves, on two free tiers.

@@ -5,6 +5,7 @@ import type { StudioDesign, StudioLoadResult, StudioVersionSummary } from "@buil
 import { deleteFloorPlan, listFloorPlans, saveFloorPlan } from "@/lib/apiFloorPlans";
 import {
   askStudioAdvisor,
+  chooseFurniture,
   getStudioVersion,
   loadStudio,
   saveStudio,
@@ -335,6 +336,10 @@ function makeApi(projectId: string) {
       grounding: string,
       messages: { role: "user" | "assistant"; content: string }[]
     ) => askStudioAdvisor(projectId, system, grounding, messages),
+    furnish: (
+      rooms: Parameters<typeof chooseFurniture>[1],
+      catalog: Parameters<typeof chooseFurniture>[2]
+    ) => chooseFurniture(projectId, rooms, catalog),
     // The studio's day/night button flips the *whole app*, so it goes through
     // the store the navbar's toggle already uses rather than touching the
     // `dark` class itself. `useTheme` seeds its state from the class once, at
