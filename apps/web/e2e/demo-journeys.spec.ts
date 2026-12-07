@@ -98,11 +98,22 @@ test("2. the architect edits the design in the 3D studio", async ({ browser }) =
   await nameField.press("Tab");
   await saved;
 
+  // A few seconds later the drawing reaches the floor plans and the cost is
+  // worked out again from it.
+  await architect.waitForResponse((r) => r.url().includes("/estimate/latest") && r.ok());
+
   // Reload, so the name now comes back from the database.
   await architect.reload();
   await expect(architect.locator("#floorChip")).toHaveText(attack);
   await expect(nameField).toHaveValue(attack);
   expect(await architect.evaluate(() => (window as { hacked?: boolean }).hacked)).toBeUndefined();
+
+  // The build cost sits in the status bar, with its details one click away.
+  await architect.getByRole("button", { name: /^Cost ৳/ }).click();
+  const details = architect.getByRole("dialog", { name: "Build cost estimate" });
+  await expect(details.getByText("From your floor plans")).toBeVisible();
+  await details.getByRole("button", { name: "Close" }).click();
+  await expect(details).toBeHidden();
 });
 
 test("3. checking permit rules and estimating the RAJUK fee", async ({ page }) => {
