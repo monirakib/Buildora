@@ -11,7 +11,7 @@ import {
 } from "@buildora/shared";
 import { askAi, isAiConfigured } from "../services/ai";
 import { screenNarrative } from "../services/aiGuard";
-import { findZoneForArea } from "../services/dapZones";
+import { describeZoneRules, findZoneForArea } from "../services/dapZones";
 import { fenced, sanitizeForPrompt, TRUNCATE } from "../services/aiSafety";
 import { FeeRule } from "../models/FeeRule";
 import { Proposal } from "../models/Proposal";
@@ -45,6 +45,7 @@ const optionalNumber = z.preprocess(
 
 const coachSchema = z.object({
   areaName: z.string().trim().min(2, "Enter the area first").max(120),
+  address: z.string().max(300).optional(),
   landAreaKatha: optionalNumber,
   buildingType: z.enum(BuildingType).optional(),
   floors: optionalNumber,
@@ -67,7 +68,7 @@ async function narrate(input: CoachInput, result: BriefCoachResult): Promise<str
 
   const checkLines = result.checks.map((c) => `- [${c.severity}] ${c.text}`).join("\n");
   const zoneLine = result.zone
-    ? `Zone ${result.zone.zoneCode} (${result.zone.areaName}): ${result.zone.landUse}, max FAR ${result.zone.maxFar}, max ground coverage ${result.zone.maxGroundCoveragePct}%${result.zone.maxFloors ? `, max ${result.zone.maxFloors} floors` : ""}`
+    ? `Zone ${result.zone.zoneCode} (${result.zone.areaName}): ${describeZoneRules(result.zone)}`
     : `Buildora has no DAP zone record for ${input.areaName}.`;
 
   const prompt = `You are advising a land owner in Bangladesh who is writing a project brief on Buildora.
@@ -120,16 +121,20 @@ export async function briefCoach(req: Request, res: Response) {
   }
   const input = parsed.data;
 
-  const zoneDoc = await findZoneForArea(input.areaName);
+  const zoneDoc = await findZoneForArea(input.areaName, input.address);
   const katha = input.landAreaKatha ?? 0;
   const floors = input.floors ?? 0;
   const plotSqm = katha * KATHA_TO_SQM;
 
   // The same two lines the brief form already shows: FAR is the multiple of the
   // plot you may build in total, coverage caps what the building may sit on.
-  const maxFloorAreaSqm = zoneDoc && katha > 0 ? zoneDoc.maxFar * plotSqm : null;
+  const maxFloorAreaSqm = zoneDoc?.maxFar && katha > 0 ? zoneDoc.maxFar * plotSqm : null;
   const maxFootprintSqm =
-    zoneDoc && katha > 0 ? (zoneDoc.maxGroundCoveragePct / 100) * plotSqm : null;
+    zoneDoc?.maxGroundCoveragePct && katha > 0
+      ? (zoneDoc.maxGroundCoveragePct / 100) * plotSqm
+      : null;
+  // Outside Dhaka the plan goes to a different office.
+  const authority = zoneDoc?.authority ?? "RAJUK";
   const perFloorSqm = maxFloorAreaSqm != null && floors > 0 ? maxFloorAreaSqm / floors : null;
 
   const checks: BriefCheck[] = [];
@@ -141,18 +146,29 @@ export async function briefCoach(req: Request, res: Response) {
       text: `Buildora has no DAP zone record for ${input.areaName} yet, so its FAR and coverage limits can't be checked. You can still post the brief.`,
     });
   } else {
+    if (zoneDoc.maxFar == null) {
+      checks.push({
+        id: "NO_ZONE_RECORD",
+        severity: "warning",
+        text: `Buildora has no FAR or coverage limit on record for ${zoneDoc.areaName}. Confirm both with ${authority} before designing.`,
+      });
+    }
     if (zoneDoc.maxFloors && floors > zoneDoc.maxFloors) {
       checks.push({
         id: "OVER_FLOOR_LIMIT",
         severity: "blocker",
-        text: `You've planned ${floors} floors, but ${zoneDoc.zoneCode} allows at most ${zoneDoc.maxFloors}. RAJUK would refuse this as it stands.`,
+        text: `You've planned ${floors} floors, but ${zoneDoc.zoneCode} allows at most ${zoneDoc.maxFloors}. ${authority} would refuse this as it stands.`,
       });
     }
     // BuildingType and LandUse are separate enums that happen to share three
     // values (RESIDENTIAL, COMMERCIAL, MIXED_USE) — LandUse also has INDUSTRIAL
     // and INSTITUTIONAL, which nothing may be built as. Comparing the strings is
     // what the brief form's zone card already does.
-    if (input.buildingType && String(input.buildingType) !== String(zoneDoc.landUse)) {
+    if (
+      input.buildingType &&
+      zoneDoc.landUse &&
+      String(input.buildingType) !== String(zoneDoc.landUse)
+    ) {
       checks.push({
         id: "USE_MISMATCH",
         severity: "warning",
@@ -183,7 +199,7 @@ export async function briefCoach(req: Request, res: Response) {
     checks.push({
       id: "PARKING_SHORT",
       severity: "warning",
-      text: `You've planned ${units} units but only ${input.parkingSpaces ?? 0} parking spaces. RAJUK generally expects about one per unit, so this may need reworking.`,
+      text: `You've planned ${units} units but only ${input.parkingSpaces ?? 0} parking spaces. Approving authorities generally expect about one per unit, so this may need reworking.`,
     });
   }
 
@@ -191,7 +207,7 @@ export async function briefCoach(req: Request, res: Response) {
     checks.push({
       id: "NO_SOIL_TEST",
       severity: "warning",
-      text: `At ${floors} floors a soil test isn't optional — the structural engineer can't size the foundation without one, and much of Dhaka is reclaimed land.`,
+      text: `At ${floors} floors a soil test isn't optional — the structural engineer can't size the foundation without one, especially on filled or reclaimed land.`,
     });
   }
   if (input.roadWidthFt != null && input.roadWidthFt > 0 && input.roadWidthFt < 12 && floors > 5) {
@@ -205,13 +221,14 @@ export async function briefCoach(req: Request, res: Response) {
     checks.push({
       id: "NO_OWNERSHIP_DOCS",
       severity: "tip",
-      text: "Ownership documents aren't marked ready. They're needed before the RAJUK submission, so it's worth starting to gather them now.",
+      text: "Ownership documents aren't marked ready. They're needed before the permit application, so it's worth starting to gather them now.",
     });
   }
 
   // Indicative permit fee, from the same admin table the fee calculator uses.
   let permitFeeBdt: number | null = null;
-  if (zoneDoc && maxFloorAreaSqm != null) {
+  // The fee table holds RAJUK's rates, so other authorities get no figure.
+  if (zoneDoc && maxFloorAreaSqm != null && authority === "RAJUK") {
     const rule = await FeeRule.findOne({ category: zoneDoc.landUse });
     if (rule) {
       permitFeeBdt = rule.baseFeeBdt + Math.round(rule.ratePerSqmBdt * maxFloorAreaSqm);
@@ -223,6 +240,7 @@ export async function briefCoach(req: Request, res: Response) {
       ? {
           zoneCode: zoneDoc.zoneCode,
           areaName: zoneDoc.areaName,
+          authority: zoneDoc.authority,
           landUse: zoneDoc.landUse,
           maxFar: zoneDoc.maxFar,
           maxGroundCoveragePct: zoneDoc.maxGroundCoveragePct,
@@ -337,7 +355,7 @@ export async function draftProposal(req: Request, res: Response) {
         .join("\n")
     : "(no portfolio entries on file)";
 
-  const zone = await findZoneForArea(project.areaName);
+  const zone = await findZoneForArea(project.areaName, project.location?.formattedAddress);
 
   const prompt = `You are ${architect.name}, an architect in Bangladesh, writing a cover letter to bid on a project brief.
 
@@ -349,7 +367,7 @@ ${project.budgetMinBdt || project.budgetMaxBdt ? `Budget: ${project.budgetMinBdt
 ${project.unitsPerFloor ? `Units per floor: ${project.unitsPerFloor}` : ""}
 ${project.bedroomsPerUnit ? `Bedrooms per unit: ${project.bedroomsPerUnit}` : ""}
 ${project.designStyle ? `Preferred style: ${project.designStyle}` : ""}
-${zone ? `The plot sits in DAP zone ${zone.zoneCode}: max FAR ${zone.maxFar}, max ground coverage ${zone.maxGroundCoveragePct}%${zone.maxFloors ? `, max ${zone.maxFloors} floors` : ""}.` : ""}
+${zone ? `The plot sits in zone ${zone.zoneCode}: ${describeZoneRules(zone)}.` : ""}
 
 ${project.description?.trim() ? fenced("the owner's description", sanitizeForPrompt(project.description, TRUNCATE.projectDescription)) : ""}
 

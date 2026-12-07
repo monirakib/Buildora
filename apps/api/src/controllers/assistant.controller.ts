@@ -16,6 +16,7 @@ import { runAiConversation } from "../services/aiLoop";
 import { toolsForRole } from "../services/aiTools";
 import { AssistantChat } from "../models/AssistantChat";
 import { DapZone } from "../models/DapZone";
+import { describeZoneRules } from "../services/dapZones";
 import { FeeRule } from "../models/FeeRule";
 import { User } from "../models/User";
 
@@ -65,17 +66,15 @@ async function buildSystemPrompt(role?: UserRole, contextBlock = "") {
       role: UserRole.ARCHITECT,
       verificationStatus: VerificationStatus.APPROVED,
     }),
-    DapZone.find().sort({ areaName: 1 }).limit(40),
+    // Only records with limits go in the prompt, to keep it short.
+    DapZone.find({ maxFar: { $ne: null } })
+      .sort({ areaName: 1 })
+      .limit(40),
     FeeRule.find().sort({ category: 1 }),
   ]);
 
   const zoneLines = zones.length
-    ? zones
-        .map(
-          (z) =>
-            `- ${z.areaName} (${z.zoneCode}): ${z.landUse}, max FAR ${z.maxFar}, max ground coverage ${z.maxGroundCoveragePct}%${z.maxFloors ? `, max ${z.maxFloors} floors` : ""}`
-        )
-        .join("\n")
+    ? zones.map((z) => `- ${z.areaName} (${z.zoneCode}): ${describeZoneRules(z)}`).join("\n")
     : "(no zones loaded yet, tell users the zone checker data is being added)";
 
   const feeLines = fees.length
