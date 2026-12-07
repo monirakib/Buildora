@@ -265,6 +265,22 @@ export function StudioShell({ projectId }: { projectId: string }) {
                 <div className="big">Walk mode</div>
                 <div className="sm">Click to look around · W A S D to move · Shift to run · Esc to exit</div>
               </div>
+              {/* Walking on a touch screen. */}
+              <button type="button" className="walk-start" id="walkStart">Walk through</button>
+              <div className="walk-touch">
+                <div className="walk-top">
+                  <span className="walk-chip" id="walkWhere"></span>
+                  <button type="button" className="btn primary" id="walkDone">Done</button>
+                </div>
+                <div className="walk-chip walk-hint" id="walkHint">Push the circle to walk. Drag the picture to look.</div>
+                <div className="walk-stick" id="walkStick" aria-label="Move">
+                  <div className="walk-knob" id="walkKnob"></div>
+                </div>
+                <div className="walk-floors" id="walkFloors">
+                  <button type="button" className="btn" id="walkUp">▲ Upstairs</button>
+                  <button type="button" className="btn" id="walkDown">▼ Downstairs</button>
+                </div>
+              </div>
             </div>
           </main>
 
