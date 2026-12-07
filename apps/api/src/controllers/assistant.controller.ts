@@ -7,6 +7,7 @@ import {
   UserRole,
   VerificationStatus,
   type AiSuggestedAction,
+  type RuleEvidence,
 } from "@buildora/shared";
 import { askAi, isAiConfigured, type AiMessage } from "../services/ai";
 import { blockedFor, noteRefusal, screenPrompt, screenReply } from "../services/aiGuard";
@@ -226,6 +227,7 @@ export async function chat(req: Request, res: Response) {
   let reply: string;
   let actions: AiSuggestedAction[] = [];
   let usedTools: string[] = [];
+  let evidence: RuleEvidence | undefined;
   try {
     if (req.auth) {
       // Signed-in users get lookups: the tools read real rows, authorised
@@ -239,6 +241,7 @@ export async function chat(req: Request, res: Response) {
       reply = answer.reply;
       actions = answer.actions.slice(0, AI_MAX_ACTIONS);
       usedTools = answer.usedTools;
+      evidence = answer.evidence;
     } else {
       reply = (await askAi({ messages: conversation })).text;
     }
@@ -268,7 +271,7 @@ export async function chat(req: Request, res: Response) {
           messages: {
             $each: [
               { role: "user", content: message, at: new Date() },
-              { role: "model", content: reply, at: new Date() },
+              { role: "model", content: reply, at: new Date(), evidence },
             ],
             $slice: -STORED_LIMIT,
           },
@@ -280,14 +283,21 @@ export async function chat(req: Request, res: Response) {
 
   // `usedTools` is returned so the work is visible rather than described — it
   // shows which database lookups the answer actually rests on.
-  return res.json({ data: { reply, actions, usedTools } });
+  return res.json({ data: { reply, actions, usedTools, evidence } });
 }
 
 /** GET /api/assistant/chat, the signed-in user's stored conversation. */
 export async function getChat(req: Request, res: Response) {
   const stored = await AssistantChat.findOne({ user: req.auth!.sub });
   return res.json({
-    data: { messages: stored?.messages.map((m) => ({ role: m.role, content: m.content })) ?? [] },
+    data: {
+      messages:
+        stored?.messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+          evidence: m.evidence,
+        })) ?? [],
+    },
   });
 }
 

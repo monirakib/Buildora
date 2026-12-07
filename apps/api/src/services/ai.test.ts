@@ -80,7 +80,12 @@ describe("Gemini fallback with tools", () => {
 
     expect(result.reply).toBe("Up to FAR 3.5.");
     expect(result.usedTools).toEqual(["get_zone"]);
-    expect(run).toHaveBeenLastCalledWith({ area: "Uttara" }, expect.anything(), expect.anything());
+    expect(run).toHaveBeenLastCalledWith(
+      { area: "Uttara" },
+      expect.anything(),
+      expect.anything(),
+      expect.anything()
+    );
 
     // Both tools are declared; the one without inputs has no parameter schema.
     const declared = sent.gemini[0].tools[0].functionDeclarations;

@@ -45,8 +45,8 @@ export async function useThrowawayDb(settings: Record<string, string> = {}) {
   return mongo;
 }
 
-export async function startTestApi() {
-  const mongo = await useThrowawayDb();
+export async function startTestApi(settings: Record<string, string> = {}) {
+  const mongo = await useThrowawayDb(settings);
 
   const { default: mongoose } = await import("mongoose");
   const { connectDb } = await import("../db/mongoose");
@@ -105,7 +105,7 @@ export async function startTestApi() {
     await mongo.stop();
   }
 
-  return { call, createUser, stop };
+  return { base, call, createUser, stop };
 }
 
 export type TestApi = Awaited<ReturnType<typeof startTestApi>>;
