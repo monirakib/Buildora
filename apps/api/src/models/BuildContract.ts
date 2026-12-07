@@ -83,7 +83,8 @@ const buildContractSchema = new Schema<BuildContractDoc>(
     commissionBdt: { type: Number, default: 0, min: 0 },
     cancelReason: { type: String, trim: true, maxlength: 500 },
   },
-  { timestamps: true }
+  // A save based on an out-of-date copy is rejected instead of overwriting.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 /** One live build contract per project; a cancelled one frees the project up. */
@@ -98,23 +99,43 @@ buildContractSchema.index(
 );
 
 /**
+ * The id behind a reference, whether or not it has been `.populate()`d.
+ * Signing `String(user)` for a populated user would sign their whole profile,
+ * so the same contract would verify in one handler and fail in another.
+ */
+function idText(ref: unknown): string {
+  return String((ref as { _id?: unknown } | null)?._id ?? ref);
+}
+
+/**
+ * The fields of a build contract that get signed. `partyText` is only ever
+ * changed by `seal:ledger`, to recognise records signed the old way.
+ */
+export function buildLedgerFields(
+  doc: Record<string, unknown>,
+  partyText: (ref: unknown) => string = idText
+) {
+  return {
+    contractSumBdt: doc.contractSumBdt,
+    releasedToContractorBdt: doc.releasedToContractorBdt,
+    commissionBdt: doc.commissionBdt,
+    commissionRate: doc.commissionRate,
+    status: doc.status,
+    contractor: partyText(doc.contractor),
+    client: partyText(doc.client),
+    // Each entry reduced to what it means financially, so the tag doesn't churn
+    // on incidental subdocument fields Mongoose may add.
+    payments: (doc.payments as { kind: string; amountBdt: number; at?: Date }[] | undefined)?.map(
+      (p) => `${p.kind}:${p.amountBdt}:${p.at ? new Date(p.at).toISOString() : ""}`
+    ),
+  };
+}
+
+/**
  * The construction escrow ledger — the largest sums on the platform, and the
  * record an attacker with database access would most want to edit.
  */
-protectLedger(buildContractSchema, (doc) => ({
-  contractSumBdt: doc.contractSumBdt,
-  releasedToContractorBdt: doc.releasedToContractorBdt,
-  commissionBdt: doc.commissionBdt,
-  commissionRate: doc.commissionRate,
-  status: doc.status,
-  contractor: String(doc.contractor),
-  client: String(doc.client),
-  // Each entry reduced to what it means financially, so the tag doesn't churn
-  // on incidental subdocument fields Mongoose may add.
-  payments: (doc.payments as { kind: string; amountBdt: number; at?: Date }[] | undefined)?.map(
-    (p) => `${p.kind}:${p.amountBdt}:${p.at ? new Date(p.at).toISOString() : ""}`
-  ),
-}));
+protectLedger(buildContractSchema, (doc) => buildLedgerFields(doc));
 
 /**
  * `/api/build/mine` matches `{ $or: [{client}, {contractor}, {engineer}] }`,

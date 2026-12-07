@@ -10,16 +10,21 @@
  * does not re-seal it: re-signing a record that failed verification would erase
  * the only evidence that something happened to it. Those need a human.
  *
+ * One exception: records the app itself used to sign wrongly (see
+ * `signedTheOldWay`) are recognised and sealed again.
+ *
  * Run from apps/api: `pnpm seal:ledger` (dry run) or `pnpm seal:ledger --apply`.
  * Safe to re-run.
  */
 import mongoose from "mongoose";
 import { connectDb } from "../db/mongoose";
-import { BuildContract } from "../models/BuildContract";
+import { BuildContract, buildLedgerFields } from "../models/BuildContract";
 import { Contract } from "../models/Contract";
 import { Milestone } from "../models/Milestone";
-import { PaymentSession } from "../models/PaymentSession";
+import { PaymentSession, sessionLedgerFields } from "../models/PaymentSession";
 import { StructuralEngagement } from "../models/StructuralEngagement";
+import "../models/User"; // needed to load the client and contractor below
+import { canonicalize, ledgerTagMatches } from "../services/crypto";
 import type { Sealed } from "../services/ledgerIntegrity";
 
 const BATCH = 100;
@@ -31,6 +36,32 @@ const COLLECTIONS = [
   ["structural engagements", StructuralEngagement],
   ["payment sessions", PaymentSession],
 ] as const;
+
+/**
+ * Whether a failing record matches what an older version of the app signed. It
+ * has to match that form exactly, so a record that really was edited still fails.
+ *
+ *  - Build contracts saved with the client and contractor loaded had their
+ *    whole profiles signed instead of their ids.
+ *  - Payment sessions were signed before `appliedAt` was filled in.
+ */
+async function signedTheOldWay(label: string, doc: mongoose.Document): Promise<boolean> {
+  const stamp = (doc as unknown as Sealed).integrity ?? {};
+
+  if (label === "build contracts") {
+    const loaded = await BuildContract.findById(doc._id).populate([
+      { path: "client", select: "name username company" },
+      { path: "contractor", select: "name username company" },
+    ]);
+    const fields = buildLedgerFields(loaded as unknown as Record<string, unknown>, String);
+    return ledgerTagMatches(canonicalize(fields), stamp);
+  }
+  if (label === "payment sessions") {
+    const fields = sessionLedgerFields({ ...doc.toObject(), appliedAt: undefined });
+    return ledgerTagMatches(canonicalize(fields), stamp);
+  }
+  return false;
+}
 
 async function main() {
   const apply = process.argv.includes("--apply");
@@ -62,7 +93,10 @@ async function main() {
         const verdict = (doc as unknown as Sealed).integrityVerdict();
         if (verdict === "OK") {
           ok++;
-        } else if (verdict === "TAMPERED") {
+        } else if (
+          verdict === "TAMPERED" &&
+          !(await signedTheOldWay(label, doc as mongoose.Document))
+        ) {
           bad++;
           console.error(
             `[seal] ${label}: ${doc._id} FAILS verification — left alone, needs review`
