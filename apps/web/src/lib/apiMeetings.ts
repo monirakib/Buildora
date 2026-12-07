@@ -67,11 +67,15 @@ export async function bookMeeting(token: string, input: BookMeetingInput): Promi
 }
 
 /** GET /api/meetings — every meeting the signed-in user is on. */
-export async function listMyMeetings(token: string): Promise<Meeting[]> {
-  const res = await request<{ data: { meetings: Meeting[] } }>("/api/meetings", {
-    headers: authed(token),
-  });
-  return res.data.meetings;
+export async function listMyMeetings(
+  token: string,
+  page = 1
+): Promise<{ meetings: Meeting[]; hasMore: boolean }> {
+  const res = await request<{ data: { meetings: Meeting[]; hasMore: boolean } }>(
+    `/api/meetings?page=${page}`,
+    { headers: authed(token) }
+  );
+  return res.data;
 }
 
 /** The venue and lifecycle actions all return the updated meeting. */

@@ -23,6 +23,7 @@ import {
   type SiteDiarySummary,
   type WeatherForecastDay,
 } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { uploadImage } from "@/lib/api";
 import {
   createSiteDiaryEntry,
@@ -107,6 +108,7 @@ export function SiteDiarySection({
   canWrite: boolean;
 }) {
   const [entries, setEntries] = useState<SiteDiaryEntry[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [digestOpen, setDigestOpen] = useState(false);
   const [summary, setSummary] = useState<SiteDiarySummary>(emptySummary);
   const [forecast, setForecast] = useState<WeatherForecastDay[]>([]);
@@ -126,6 +128,7 @@ export function SiteDiarySection({
     try {
       const result = await listSiteDiary(token, project.id);
       setEntries(result.entries);
+      setNextPage(result.hasMore ? 2 : null);
       setSummary(result.summary);
       setHasPlotPin(result.hasPlotPin);
     } catch (err) {
@@ -138,6 +141,12 @@ export function SiteDiarySection({
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function loadMore(page: number) {
+    const result = await listSiteDiary(token, project.id, page);
+    setEntries((shown) => appendPage(shown, result.entries));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   // The forecast is a separate call so a weather outage can't stop the diary
   // itself from loading. It returns an empty list on any failure.
@@ -226,6 +235,8 @@ export function SiteDiarySection({
     try {
       setSummary(await deleteSiteDiaryEntry(token, project.id, entry.id));
       setEntries((list) => list.filter((e) => e.id !== entry.id));
+      // A row moves up from the next page, so ask for the previous one again.
+      setNextPage((next) => next && Math.max(1, next - 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't delete the entry");
     } finally {
@@ -692,6 +703,7 @@ export function SiteDiarySection({
               ))}
             </ul>
           )}
+          <LoadMore nextPage={nextPage} onLoad={loadMore} />
         </div>
       </div>
     </section>

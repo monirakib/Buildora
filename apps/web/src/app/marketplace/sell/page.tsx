@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ProductCategory, UserRole, type Product } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { uploadImage } from "@/lib/api";
 import {
   createProduct,
@@ -41,6 +42,7 @@ export default function SellPage() {
   const token = useSession((s) => s.token);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,9 @@ export default function SellPage() {
     if (!token || !isSeller) return;
     (async () => {
       try {
-        setProducts(await listMyProducts(token));
+        const result = await listMyProducts(token);
+        setProducts(result.products);
+        setNextPage(result.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load your listings");
       } finally {
@@ -76,6 +80,12 @@ export default function SellPage() {
       }
     })();
   }, [token, isSeller]);
+
+  async function loadMore(page: number) {
+    const result = await listMyProducts(token!, page);
+    setProducts((shown) => appendPage(shown, result.products));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   function toInput(): ProductInput {
     return {
@@ -144,6 +154,8 @@ export default function SellPage() {
     try {
       await deleteProduct(token, id);
       setProducts((list) => list.filter((p) => p.id !== id));
+      // A row moves up from the next page, so ask for the previous one again.
+      setNextPage((next) => next && Math.max(1, next - 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't delete the listing");
     } finally {
@@ -370,6 +382,7 @@ export default function SellPage() {
               ))}
             </ul>
           )}
+          <LoadMore nextPage={nextPage} onLoad={loadMore} />
         </div>
       </main>
     </div>

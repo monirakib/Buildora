@@ -7,6 +7,7 @@ import { REFRESH_HEADER } from "./middleware/csrf";
 import { errorHandler, notFoundHandler } from "./middleware/error";
 import { rateLimit } from "./middleware/rateLimit";
 import { apiRouter } from "./routes";
+import { trackRequests } from "./services/monitoring";
 
 export function createApp() {
   const app = express();
@@ -25,6 +26,8 @@ export function createApp() {
    */
   app.set("trust proxy", 1);
 
+  // First, so the timing covers everything that follows.
+  app.use(trackRequests);
   app.use(helmet());
   // The allowlist is a function rather than a string so more than one origin
   // can be permitted. `credentials: true` is what actually lets the browser

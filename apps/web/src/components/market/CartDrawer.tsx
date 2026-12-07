@@ -225,8 +225,8 @@ export function CartDrawer() {
     if (step !== "checkout" || !token) return;
     setForm((f) => ({ ...f, phone: f.phone || user?.phone || "" }));
     if (projects.length === 0) {
-      listMyProjects(token)
-        .then(setProjects)
+      listMyProjects(token, 1, 100)
+        .then((result) => setProjects(result.projects))
         .catch(() => setProjects([]));
     }
   }, [step, token, user?.phone, projects.length]);

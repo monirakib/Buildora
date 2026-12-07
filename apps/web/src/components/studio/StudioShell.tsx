@@ -67,17 +67,28 @@ export function StudioShell({ projectId }: { projectId: string }) {
       }
       if (cancelled || !rootRef.current) return;
 
-      // Dynamic, so three.js and the engine ship with this route alone and not
-      // with every other page in the app.
-      const { boot } = await import("./design3dEngine");
-      if (cancelled || !rootRef.current) return;
+      try {
+        // Dynamic, so three.js and the engine ship with this route alone and not
+        // with every other page in the app.
+        const { boot } = await import("./design3dEngine");
+        if (cancelled || !rootRef.current) return;
 
-      dispose = boot({
-        root: rootRef.current,
-        api: makeApi(projectId),
-        canEdit: seed.canEdit,
-        seed,
-      });
+        dispose = boot({
+          root: rootRef.current,
+          api: makeApi(projectId),
+          canEdit: seed.canEdit,
+          seed,
+        });
+      } catch (err) {
+        // Without this the screen would stay on "Loading" for ever.
+        console.error("[studio] could not start", err);
+        if (cancelled) return;
+        setError(
+          document.createElement("canvas").getContext("webgl2")
+            ? "The design studio couldn't start. Check your connection and try again."
+            : "3D can't start in this browser. Turn on hardware acceleration, or use a recent Chrome, Edge or Safari."
+        );
+      }
     })();
 
     return () => {
@@ -89,8 +100,22 @@ export function StudioShell({ projectId }: { projectId: string }) {
   return (
     <div id="bds-root" ref={rootRef}>
       <div className="boot" id="boot">
-        <div className="spin" style={{ width: "22px", height: "22px", borderWidth: "3px" }}></div>
-        <div id="bootMsg">{error ?? "Loading the 3D engine…"}</div>
+        {error ? (
+          <>
+            <div className="boot-msg" role="alert">{error}</div>
+            <div className="boot-actions">
+              <button type="button" className="btn primary" onClick={() => window.location.reload()}>
+                Try again
+              </button>
+              <a className="btn" href={`/projects/${projectId}`}>Back to project</a>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="spin" style={{ width: "22px", height: "22px", borderWidth: "3px" }}></div>
+            <div>Loading the 3D engine…</div>
+          </>
+        )}
       </div>
 
       <div id="app">
@@ -131,6 +156,15 @@ export function StudioShell({ projectId }: { projectId: string }) {
                 place that knows which mode is on rather than two. The boot
                 overlay is still up while that first write happens. */}
             <button className="icon-btn" id="themeBtn" aria-label="Toggle day and night mode"></button>
+            {/* Phones only: the side panel is hidden until asked for. */}
+            <button
+              type="button"
+              className="icon-btn panel-toggle"
+              aria-label="Show or hide the properties panel"
+              onClick={() => rootRef.current?.classList.toggle("panel-open")}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+            </button>
             <button className="icon-btn" id="menuBtn" title="More">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
             </button>

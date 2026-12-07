@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { DocumentCategory, type ProjectDocument } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import { uploadImage, uploadModel } from "@/lib/api";
 import { addProjectDocument, deleteProjectDocument, listProjectDocuments } from "@/lib/apiProjects";
 import { formatDate } from "@/components/app/projectStatus";
@@ -49,6 +50,7 @@ export function DocumentsSection({
 }) {
   const [documents, setDocuments] = useState<ProjectDocument[]>([]);
   const [loading, setLoading] = useState(true);
+  const [nextPage, setNextPage] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -79,7 +81,9 @@ export function DocumentsSection({
   useEffect(() => {
     (async () => {
       try {
-        setDocuments(await listProjectDocuments(token, projectId));
+        const result = await listProjectDocuments(token, projectId);
+        setDocuments(result.documents);
+        setNextPage(result.hasMore ? 2 : null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't load the archive");
       } finally {
@@ -87,6 +91,12 @@ export function DocumentsSection({
       }
     })();
   }, [token, projectId]);
+
+  async function loadMore(page: number) {
+    const result = await listProjectDocuments(token, projectId, page);
+    setDocuments((shown) => appendPage(shown, result.documents));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -128,6 +138,8 @@ export function DocumentsSection({
     try {
       await deleteProjectDocument(token, projectId, id);
       setDocuments((list) => list.filter((d) => d.id !== id));
+      // A row moves up from the next page, so ask for the previous one again.
+      setNextPage((next) => next && Math.max(1, next - 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't remove the document");
     } finally {
@@ -189,6 +201,7 @@ export function DocumentsSection({
             ))}
           </ul>
         )}
+        <LoadMore nextPage={nextPage} onLoad={loadMore} />
 
         <form onSubmit={add} className="mt-5 border-t border-black/10 pt-5 dark:border-white/10">
           <p className="text-sm font-bold">Add a document</p>

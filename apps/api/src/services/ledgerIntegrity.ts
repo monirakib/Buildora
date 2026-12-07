@@ -25,7 +25,8 @@
  * is why the money handlers verify *before* they mutate, rather than relying on
  * the tag being checked at some later point.
  */
-import type { Schema } from "mongoose";
+import mongoose, { type Schema } from "mongoose";
+import { PaymentKind } from "@buildora/shared";
 import { canonicalize, ledgerTag, ledgerTagMatches } from "./crypto";
 
 /** What a record's tag says about it right now. */
@@ -52,8 +53,7 @@ export interface LedgerIntegrity {
  * A pre-save hook rather than calls sprinkled through the controllers: hooks
  * cannot be forgotten when somebody adds a new code path a year from now. The
  * gap is that hooks do not fire for `updateOne` / `findOneAndUpdate` / `$inc`,
- * so the few handlers that move money that way re-seal explicitly — see
- * `resealLedger`.
+ * so money records are always changed through `save()` — see `updateLedger`.
  */
 export function protectLedger(schema: Schema, read: ProtectedFields) {
   schema.add({
@@ -120,4 +120,41 @@ export function ledgerProblem(
     console.warn(`[ledger] ${label} has no integrity tag yet — run 'pnpm seal:ledger'`);
   }
   return undefined;
+}
+
+/**
+ * Changes a money record and saves it.
+ *
+ * These schemas use `optimisticConcurrency`, so a save fails with VersionError
+ * when another request saved the same record after we read it. That happens
+ * when, say, two different milestones of one contract are released together.
+ * Reading it again and reapplying the change keeps both.
+ */
+export async function updateLedger<Query>(
+  load: () => Query, // for example () => BuildContract.findById(id)
+  change: (doc: NonNullable<Awaited<Query>>) => void
+): Promise<NonNullable<Awaited<Query>>> {
+  for (let attempt = 1; ; attempt++) {
+    const doc = await load();
+    if (!doc) throw new Error("The money record no longer exists");
+    change(doc);
+    try {
+      await (doc as unknown as mongoose.Document).save();
+      return doc;
+    } catch (err) {
+      if (!(err instanceof mongoose.Error.VersionError) || attempt === 5) throw err;
+    }
+  }
+}
+
+/** Money still in escrow: what was deposited, less what has already left. */
+export function heldBdt(payments: { kind: PaymentKind; amountBdt: number }[]): number {
+  let held = 0;
+  for (const p of payments) {
+    if (p.kind === PaymentKind.ESCROW_DEPOSIT) held += p.amountBdt;
+    if (p.kind === PaymentKind.ESCROW_RELEASE || p.kind === PaymentKind.REFUND) {
+      held -= p.amountBdt;
+    }
+  }
+  return Math.max(held, 0);
 }

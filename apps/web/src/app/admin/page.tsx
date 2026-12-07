@@ -6,6 +6,7 @@ import type { AdminOverview } from "@buildora/shared";
 import { getAdminOverview } from "@/lib/apiAdmin";
 import { useSession } from "@/store/useSession";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { PerformanceCard } from "@/components/admin/PerformanceCard";
 import { ColumnChart, HBars, StatTile, TrendChart } from "@/components/admin/charts";
 import {
   bdtCompact,
@@ -305,6 +306,12 @@ export default function AdminOverviewPage() {
               </Card>
             </div>
           </div>
+        </div>
+      )}
+
+      {token && (
+        <div className="mt-5">
+          <PerformanceCard token={token} />
         </div>
       )}
     </AdminShell>

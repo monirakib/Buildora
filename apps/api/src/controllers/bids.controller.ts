@@ -21,6 +21,7 @@ import { Project } from "../models/Project";
 import { Tender } from "../models/Tender";
 import { notify, preview } from "../services/notifications";
 import { refId } from "../utils/refId";
+import { paging, toPage } from "../utils/paging";
 import { findTenderOr404 } from "./tenders.controller";
 
 /**
@@ -260,9 +261,13 @@ export async function listTenderBids(req: Request, res: Response) {
 
 /** GET /api/bids/mine — the contractor's own bids, newest first. */
 export async function listMyBids(req: Request, res: Response) {
-  const bids = await Bid.find({ contractor: req.auth!.sub })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Bid.find({ contractor: req.auth!.sub })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate({ path: "contractor", select: "name username company ratingAvg ratingCount" });
+  const { docs: bids, hasMore } = toPage(found, pageSize);
 
   // The tender each one is on, so the list reads as something other than ids.
   const tenders = await Tender.find({ _id: { $in: bids.map((b) => b.tender) } }).select(
@@ -281,6 +286,7 @@ export async function listMyBids(req: Request, res: Response) {
           tenderDeadlineAt: tender?.deadlineAt?.toISOString(),
         };
       }),
+      hasMore,
     },
   });
 }

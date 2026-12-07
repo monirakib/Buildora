@@ -1751,6 +1751,11 @@ renderer.toneMappingExposure = 0.92;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+// A driver reset or a phone short of memory can take the 3D view away. Three
+// restores it by itself; these tell the user why it went blank.
+on(cv3, 'webglcontextlost', () => toast('3D view paused by the graphics driver. Your drawing is safe.'));
+on(cv3, 'webglcontextrestored', () => { rebuild3D(); toast('3D view restored'); });
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PAL.scene);
 scene.fog = new THREE.Fog(PAL.scene, 180, 460);
@@ -3351,7 +3356,9 @@ function endPan(){
   cv2.style.cursor = spaceDown ? 'grab' : (tool === 'select' ? 'default' : 'crosshair');
 }
 
-cv2.addEventListener('mousedown', e => {
+// Pointer events rather than mouse events, so a finger draws and pans too.
+cv2.addEventListener('pointerdown', e => {
+  if (!e.isPrimary) return;           // a second finger is a pinch, not a click
   const r = cv2.getBoundingClientRect();
   const p = s2w(e.clientX - r.left, e.clientY - r.top);
   if (e.button === 1 || e.button === 2 || e.altKey || spaceDown){ startPan(e); return; }
@@ -3366,7 +3373,8 @@ cv2.addEventListener('mousedown', e => {
   onPointerDown(p, false, e, null);
 });
 
-on(window, 'mousemove', e => {
+on(window, 'pointermove', e => {
+  if (!e.isPrimary) return;
   if (pan2){ cam2.x = e.clientX - pan2.x; cam2.y = e.clientY - pan2.y; draw2D(); return; }
   if (pendPan){
     if (Math.abs(e.clientX - pendPan.x) + Math.abs(e.clientY - pendPan.y) > 3){
@@ -3379,7 +3387,9 @@ on(window, 'mousemove', e => {
   onPointerMove(s2w(e.clientX - r.left, e.clientY - r.top), false, e);
 });
 
-on(window, 'mouseup', e => {
+on(window, 'pointerup', e => {
+  if (!e.isPrimary) return;
+  if (down3) return;                  // the 3D view handles its own release
   if (pan2){ endPan(); return; }
   if (pendPan){                       // released without moving → normal click
     onPointerDown(pendPan.p, false, e, null);
@@ -3408,23 +3418,41 @@ on(window, 'keyup', e => {
   applyControlMode();
 });
 on(window, 'blur', () => { spaceDown = false; endPan(); pendPan = null; });
+on(window, 'pointercancel', () => { endPan(); pendPan = null; });
 cv2.addEventListener('dblclick', () => endDraft());
 cv2.addEventListener('contextmenu', e => e.preventDefault());
 cv2.addEventListener('wheel', e => {
   e.preventDefault();
-  const r = cv2.getBoundingClientRect();
-  const px = e.clientX - r.left, py = e.clientY - r.top;
   // trackpad sideways swipe, or shift+wheel, scrolls the plan instead of zooming
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)){ cam2.x -= e.deltaX; draw2D(); return; }
   if (e.shiftKey){ cam2.x -= e.deltaY; draw2D(); return; }
-  const f = e.deltaY < 0 ? 1.12 : 1/1.12;
+  zoom2D(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1/1.12);
+}, { passive: false });
+
+// Zoom by `f`, keeping the point under the cursor (or between two fingers) still.
+function zoom2D(clientX, clientY, f){
+  const r = cv2.getBoundingClientRect();
+  const px = clientX - r.left, py = clientY - r.top;
   const ns = clamp(cam2.s * f, 2, 90);
   const k = ns / cam2.s;
   cam2.x = px - (px - cam2.x)*k;
   cam2.y = py - (py - cam2.y)*k;
   cam2.s = ns;
   draw2D();
-}, { passive: false });
+}
+
+// Two fingers zoom the plan.
+let pinchGap = 0;                     // distance between the fingers last time
+cv2.addEventListener('touchmove', e => {
+  if (e.touches.length !== 2) return;
+  const a = e.touches[0], b = e.touches[1];
+  const gap = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  endPan(); pendPan = null;           // the first finger is no longer panning
+  if (pinchGap) zoom2D((a.clientX + b.clientX)/2, (a.clientY + b.clientY)/2, gap / pinchGap);
+  pinchGap = gap;
+}, { passive: true });
+cv2.addEventListener('touchend', () => { pinchGap = 0; });
+cv2.addEventListener('touchcancel', () => { pinchGap = 0; });
 
 // ── 3D canvas events ──────────────────────────────────────────────
 let down3 = null;

@@ -35,9 +35,11 @@ export function DeliveryEstimatePanel({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    listMyProjects(token)
+    listMyProjects(token, 1, 100)
       // A project with no pin can't be routed to, so it isn't offered.
-      .then((all) => setProjects(all.filter((p) => p.location?.lat && p.location?.lng)))
+      .then(({ projects: all }) =>
+        setProjects(all.filter((p) => p.location?.lat && p.location?.lng))
+      )
       .catch(() => setProjects([]));
   }, [token]);
 

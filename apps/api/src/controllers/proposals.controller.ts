@@ -16,6 +16,7 @@ import { Project } from "../models/Project";
 import { Proposal, type ProposalDoc } from "../models/Proposal";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
+import { paging, toPage } from "../utils/paging";
 import { findProjectOr404 } from "./projects.controller";
 
 const createProposalSchema = z.object({
@@ -151,16 +152,31 @@ export async function listProjectProposals(req: Request, res: Response) {
   const filter = isOwner
     ? { project: project._id }
     : { project: project._id, architect: req.auth!.sub };
-  const docs = await Proposal.find(filter).sort({ createdAt: -1 }).populate(withRefs);
-  return res.json({ data: { proposals: docs.map(toProposalDto) } });
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Proposal.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .populate(withRefs);
+  const { docs, hasMore } = toPage(found, pageSize);
+  // How many still await an answer, across every page.
+  const pendingCount = await Proposal.countDocuments({
+    ...filter,
+    status: ProposalStatus.PENDING,
+  });
+  return res.json({ data: { proposals: docs.map(toProposalDto), hasMore, pendingCount } });
 }
 
 /** GET /api/proposals/mine — an architect's proposals across all briefs. */
 export async function listMyProposals(req: Request, res: Response) {
-  const docs = await Proposal.find({ architect: req.auth!.sub })
-    .sort({ createdAt: -1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Proposal.find({ architect: req.auth!.sub })
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate(withRefs);
-  return res.json({ data: { proposals: docs.map(toProposalDto) } });
+  const { docs, hasMore } = toPage(found, pageSize);
+  return res.json({ data: { proposals: docs.map(toProposalDto), hasMore } });
 }
 
 /** Loads a proposal by id or answers 404; returns null after replying. */
@@ -216,12 +232,20 @@ export async function acceptProposal(req: Request, res: Response) {
     });
   }
 
+  // Claim the project in one database step: the filter only matches while the
+  // brief is still open, so of two acceptances arriving together only one wins.
+  const claimed = await Project.findOneAndUpdate(
+    { _id: project._id, status: ProjectStatus.BRIEF_POSTED },
+    { architect: proposal.architect, status: ProjectStatus.CONCEPT_STAGE }
+  );
+  if (!claimed) {
+    return res
+      .status(409)
+      .json({ error: { message: "An architect is already engaged on this project" } });
+  }
+
   proposal.status = ProposalStatus.ACCEPTED;
   await proposal.save();
-
-  project.architect = proposal.architect;
-  project.status = ProjectStatus.CONCEPT_STAGE;
-  await project.save();
 
   // Collect the losing architects before the update, so we can tell them too.
   const losers = await Proposal.find({

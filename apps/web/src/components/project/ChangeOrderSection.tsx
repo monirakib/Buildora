@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { ChangeOrderStatus, type ChangeOrder } from "@buildora/shared";
+import { appendPage, LoadMore } from "@/components/ui/LoadMore";
 import {
   decideChangeOrder,
   listChangeOrders,
@@ -11,6 +12,8 @@ import {
 } from "@/lib/apiResolution";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
+import { isNotVisible } from "@/lib/api";
 
 const cardClass = `${surfaceClass} p-5 sm:p-6`;
 const inputClass =
@@ -56,15 +59,28 @@ export function ChangeOrderSection({
     timelineDeltaWeeks: "0",
   });
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [nextPage, setNextPage] = useState<number | null>(null);
+
   const load = useCallback(async () => {
     try {
-      setOrders(await listChangeOrders(token, buildContractId));
-    } catch {
+      const result = await listChangeOrders(token, buildContractId);
+      setOrders(result.changeOrders);
+      setNextPage(result.hasMore ? 2 : null);
+      setLoadFailed(false);
+    } catch (err) {
       setOrders([]);
+      setLoadFailed(!isNotVisible(err));
     } finally {
       setLoading(false);
     }
   }, [token, buildContractId]);
+
+  async function loadMore(page: number) {
+    const result = await listChangeOrders(token, buildContractId, page);
+    setOrders((shown) => appendPage(shown, result.changeOrders));
+    setNextPage(result.hasMore ? page + 1 : null);
+  }
 
   useEffect(() => {
     load();
@@ -84,6 +100,9 @@ export function ChangeOrderSection({
     }
   }
 
+  if (loadFailed) {
+    return <LoadError message="Couldn't load the variations." onRetry={() => void load()} />;
+  }
   if (loading) return null;
   // Nothing to say to someone who can neither raise nor decide one.
   if (orders.length === 0 && !isContractor) return null;
@@ -190,6 +209,7 @@ export function ChangeOrderSection({
             );
           })}
         </ul>
+        <LoadMore nextPage={nextPage} onLoad={loadMore} />
 
         {isContractor && !drafting && (
           <button

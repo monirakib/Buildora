@@ -13,7 +13,7 @@ import {
 } from "@buildora/shared";
 import { formatBdt, formatDate } from "@/components/app/projectStatus";
 import { GatewayPayButton } from "@/components/app/GatewayPayButton";
-import { uploadImage } from "@/lib/api";
+import { isNotVisible, uploadImage } from "@/lib/api";
 import {
   claimMilestone,
   fundMilestone,
@@ -24,6 +24,7 @@ import {
 } from "@/lib/apiBuild";
 import { imageAt } from "@/lib/imageUrl";
 import { surfaceClass } from "@/components/ui/surface";
+import { LoadError } from "@/components/ui/LoadError";
 
 const inputClass =
   "block w-full rounded-xl border border-stone-300/80 bg-white/70 px-4 py-2.5 text-sm text-stone-900 placeholder-stone-400 backdrop-blur transition outline-none focus:border-amber-500 focus:bg-white/90 focus:ring-2 focus:ring-amber-400/30 dark:border-white/15 dark:bg-white/5 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/10";
@@ -80,14 +81,18 @@ export function BuildSection({
   const [fundingId, setFundingId] = useState<string | null>(null);
   const [fundForm, setFundForm] = useState({ method: "BANK", reference: "" });
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
     try {
       const result = await getProjectBuild(token, project.id);
       setContract(result.contract);
       setMilestones(result.milestones);
-    } catch {
+      setLoadFailed(false);
+    } catch (err) {
       // A viewer with no stake in the build gets a 404 — nothing to show.
       setContract(null);
+      setLoadFailed(!isNotVisible(err));
     } finally {
       setLoading(false);
     }
@@ -111,6 +116,11 @@ export function BuildSection({
     }
   }
 
+  if (loadFailed) {
+    return (
+      <LoadError message="Couldn't load the construction schedule." onRetry={() => void load()} />
+    );
+  }
   if (loading || !contract) return null;
 
   const isClient = contract.client.id === userId;

@@ -38,6 +38,9 @@ live-coding-features.md
 .claude/
 CLAUDE.md
 
+# Database backups hold personal data and must never be committed
+backups/
+
 # Playwright output
 test-results/
 playwright-report/

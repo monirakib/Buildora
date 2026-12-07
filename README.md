@@ -130,6 +130,24 @@ API's.
 embedding model's state and when prices last refreshed — the four things that
 are otherwise invisible from outside the process.
 
+### Monitoring
+
+Requests slower than 1.5 s and database queries slower than 300 ms are printed
+as `[slow]` lines in the server log and listed on the admin overview
+(`SLOW_REQUEST_MS` and `SLOW_QUERY_MS` change the limits). Only route patterns
+and field names are recorded, and the numbers reset when the API restarts.
+
+To be told when the site is down, point an uptime monitor at `/api/health` and
+alert unless the reply contains `"database":"connected"`. The status code alone
+is not enough: it stays 200 without a database, so that Render doesn't restart a
+running server.
+
+### Backups
+
+`pnpm --filter @buildora/api backup` copies the database to
+`apps/api/backups/`. How to restore it, which keys to keep, and the recovery
+targets are in [docs/backup-and-restore.md](docs/backup-and-restore.md).
+
 ## Modules
 
 The nine modules from the product plan, plus the accounts and verification layer underneath

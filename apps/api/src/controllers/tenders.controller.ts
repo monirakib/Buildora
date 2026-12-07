@@ -26,6 +26,7 @@ import { Tender, type TenderDoc } from "../models/Tender";
 import { User } from "../models/User";
 import { notify, preview } from "../services/notifications";
 import { refId } from "../utils/refId";
+import { paging, toPage } from "../utils/paging";
 import { canViewProject, findProjectOr404 } from "./projects.controller";
 
 /**
@@ -451,10 +452,14 @@ export async function listOpenTenders(req: Request, res: Response) {
     { status: TenderStatus.CLOSED }
   );
 
-  const tenders = await Tender.find({ status: TenderStatus.OPEN })
-    .sort({ deadlineAt: 1 })
+  const { skip, limit, pageSize } = paging(req);
+  const found = await Tender.find({ status: TenderStatus.OPEN })
+    .sort({ deadlineAt: 1, _id: 1 })
+    .skip(skip)
+    .limit(limit)
     .populate({ path: "owner", select: "name username company" })
     .populate({ path: "project", select: "title" });
+  const { docs: tenders, hasMore } = toPage(found, pageSize);
 
   // Which of these the caller has already bid on, so the board can say so.
   const myBids = await Bid.find({
@@ -469,6 +474,7 @@ export async function listOpenTenders(req: Request, res: Response) {
         ...toTenderDto(t, { bidCount: 0, isOwner: false }),
         alreadyBid: bidOn.has(t._id.toString()),
       })),
+      hasMore,
     },
   });
 }
