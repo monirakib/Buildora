@@ -72,6 +72,7 @@ async function loadProject(req: Request, res: Response) {
     String(project.owner) === callerId ||
     String(project.architect ?? "") === callerId ||
     String(project.engineer ?? "") === callerId ||
+    String(project.contractor ?? "") === callerId ||
     req.auth!.role === UserRole.ADMIN;
   if (!allowed) {
     res.status(404).json({ error: { message: "Project not found" } });
