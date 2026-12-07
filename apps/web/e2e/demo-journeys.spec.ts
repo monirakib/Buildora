@@ -194,6 +194,12 @@ test("the other signed-in screens load", async ({ browser }) => {
   await architect.waitForLoadState("networkidle");
 });
 
+test("the admin sees how the server is doing", async ({ browser }) => {
+  const admin = await signIn(browser, "demo_admin");
+  await admin.goto("/admin");
+  await expect(admin.getByText(/Since the server started/)).toBeVisible();
+});
+
 test("a wrong password is refused", async ({ page }) => {
   await page.goto("/auth");
   await page.locator('input[autocomplete="username"]').fill("demo_owner");
