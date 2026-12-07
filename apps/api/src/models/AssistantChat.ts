@@ -1,4 +1,5 @@
 import { Schema, model, Types } from "mongoose";
+import type { RuleEvidence } from "@buildora/shared";
 
 /**
  * One signed-in user's running conversation with the Buildora Guide
@@ -8,7 +9,7 @@ import { Schema, model, Types } from "mongoose";
  */
 export interface AssistantChatDoc {
   user: Types.ObjectId;
-  messages: { role: "user" | "model"; content: string; at: Date }[];
+  messages: { role: "user" | "model"; content: string; at: Date; evidence?: RuleEvidence }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -24,6 +25,8 @@ const assistantChatSchema = new Schema<AssistantChatDoc>(
             role: { type: String, enum: ["user", "model"], required: true },
             content: { type: String, required: true, maxlength: 4000 },
             at: { type: Date, default: Date.now },
+            // The sources an answer cited, so [1] still means something later.
+            evidence: { type: Schema.Types.Mixed },
           },
           { _id: false }
         ),
