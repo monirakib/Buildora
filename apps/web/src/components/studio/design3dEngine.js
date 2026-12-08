@@ -2297,6 +2297,8 @@ function enterWalk(){
   scene.add(plc.object);
   $('#btnWalk').classList.add('on');
   $('#tag3d').textContent = 'WALK MODE';
+  root.classList.add('walking');       // shows the upstairs / downstairs buttons
+  showWalkFloor();
   // A touch screen has no keys to press and no mouse to lock.
   if (matchMedia('(pointer: coarse)').matches) startTouchWalk();
   else startMouseWalk();
@@ -2320,6 +2322,7 @@ function exitWalk(){
   plc = null;
   $('#walkHud').classList.remove('on');
   $('#btnWalk').classList.remove('on');
+  root.classList.remove('walking');
   $('#tag3d').textContent = '3D VIEW';
   controls.enabled = true;
   setCam(camMode);
@@ -2349,7 +2352,6 @@ function startTouchWalk(){
   camP.fov = 70;
   root.classList.add('walk-full');
   $('#walkHint').hidden = false;
-  showWalkFloor();
   resize3D();
 }
 function endTouchWalk(){
@@ -2373,8 +2375,7 @@ function walkToFloor(step){
   camP.position.y += P.floors[next].elevation - floor().elevation;
   P.active = next;
   sel = null; selRoom = null;
-  refreshAll();
-  showWalkFloor();
+  refreshAll();          // also updates which of the two buttons is disabled
 }
 /** The floor and room you are standing in, written at the top of the screen. */
 function showWalkPlace(){
@@ -3724,6 +3725,11 @@ on(window, 'keydown', e => {
     else { sel = null; selRoom = null; measure = null; buildGizmos(); renderProps(); draw2D(); }
     return;
   }
+  // While walking the mouse is locked and can't click, so floors also have keys.
+  if (walking && (e.code === 'KeyT' || e.code === 'KeyG')){
+    walkToFloor(e.code === 'KeyT' ? 1 : -1);
+    return;
+  }
   if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); deleteSel(); return; }
   if (e.key === '1'){ setView('2d'); return; }
   if (e.key === '2'){ setView('split'); return; }
@@ -4508,6 +4514,7 @@ function refreshAll(){
   renderProps();
   $('#floorChip').textContent = floor().name;
   if (activeTab === 'layers') renderLayers();
+  if (walking) showWalkFloor();
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -5169,7 +5176,8 @@ function showShortcuts(){
     ['Drag empty space', 'Pan the plan (Select tool)'],
     ['Shift-scroll', 'Scroll the plan sideways'],
     ['Right-drag', 'Orbit in 3D while a tool is active'],
-    ['W A S D', 'Move in walk mode']
+    ['W A S D', 'Move in walk mode'],
+    ['T / G', 'Upstairs · downstairs in walk mode']
   ];
   openModal(`<div class="modal-h"><div class="mt">Keyboard shortcuts</div>
     <button class="icon-btn" data-close>✕</button></div>
