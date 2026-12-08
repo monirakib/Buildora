@@ -455,7 +455,7 @@ export enum DocumentCategory {
 export enum NotificationType {
   /** Someone sent you a chat message. */
   MESSAGE = "MESSAGE",
-  /** A land owner sent you a contact request. */
+  /** A land owner sent you a contact request, or yours was answered. */
   INQUIRY = "INQUIRY",
   /** A proposal arrived on your brief, or yours was accepted/declined. */
   PROPOSAL = "PROPOSAL",
