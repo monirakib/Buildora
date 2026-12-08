@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STICK_RADIUS, dragLook, startingView, stickValue } from "./touchWalk";
+import { STICK_RADIUS, dragLook, startingView, stickValue, toSideways, walkFov } from "./touchWalk";
 
 describe("the thumbstick", () => {
   it("walks forward when pushed up, and sideways when pushed across", () => {
@@ -28,6 +28,18 @@ describe("dragging to look", () => {
   it("stops before looking straight up or down", () => {
     expect(dragLook(0, 0, 0, -5000).pitch).toBe(1.2);
     expect(dragLook(0, 0, 0, 5000).pitch).toBe(-1.2);
+  });
+});
+
+describe("holding the phone either way", () => {
+  it("opens the camera wider on a tall screen than on a wide one", () => {
+    expect(walkFov(390 / 844)).toBe(90);
+    expect(walkFov(844 / 390)).toBe(60);
+  });
+
+  it("reads a sideways view's directions from the screen's", () => {
+    expect(toSideways(0, 30)).toEqual({ dx: 30, dy: 0 }); // down the screen is right
+    expect(toSideways(30, 0)).toEqual({ dx: 0, dy: -30 }); // across it is up
   });
 });
 

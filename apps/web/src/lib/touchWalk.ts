@@ -36,6 +36,25 @@ export function dragLook(yaw: number, pitch: number, dx: number, dy: number) {
 }
 
 /**
+ * The camera's up-and-down view angle in degrees, for a screen of this shape
+ * (width divided by height). The camera works out the side-to-side angle from
+ * the shape, so a tall screen needs a bigger number or it only sees a narrow
+ * slice of the room, which looks zoomed in.
+ */
+export function walkFov(aspect: number) {
+  return aspect < 1 ? 90 : 60;
+}
+
+/**
+ * A finger's movement on the screen, as the sideways view sees it. That view is
+ * turned a quarter clockwise, so down the screen is its right, and right across
+ * the screen is its up.
+ */
+export function toSideways(dx: number, dy: number) {
+  return { dx: dy, dy: 0 - dx };
+}
+
+/**
  * Where to stand in a room so that the first thing seen is not a blank wall:
  * near one end of its longer side, looking down it. Points are [x, z] on the plan.
  */
