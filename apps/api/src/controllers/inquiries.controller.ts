@@ -25,6 +25,12 @@ const createInquirySchema = z.object({
     .max(1000, "Message is too long"),
 });
 
+const answerInquirySchema = z.object({
+  status: z.enum([InquiryStatus.ACCEPTED, InquiryStatus.DECLINED], {
+    message: "Choose accept or decline",
+  }),
+});
+
 // A populated inquiry has its landOwner/professional refs replaced by user docs.
 type PopulatedRef = {
   _id: unknown;
@@ -138,6 +144,63 @@ export async function createInquiry(req: Request, res: Response) {
   });
 
   return res.status(201).json({ data: { inquiry: toInquiryDto(populated) } });
+}
+
+/**
+ * PATCH /api/inquiries/:id — the professional who received a request accepts or
+ * declines it. A request can be answered once: the update only matches one that
+ * is still waiting, so a double click or a second tab can't flip the answer.
+ */
+export async function answerInquiry(req: Request, res: Response) {
+  if (!req.auth) {
+    return res.status(401).json({ error: { message: "Authentication required" } });
+  }
+  const parsed = answerInquirySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: {
+        message: parsed.error.issues[0]?.message ?? "Invalid input",
+        details: parsed.error.issues,
+      },
+    });
+  }
+  const { status } = parsed.data;
+
+  const id = req.params.id!;
+  if (!isValidObjectId(id)) {
+    return res.status(404).json({ error: { message: "Request not found" } });
+  }
+  // Matching on `professional` is the ownership check: nobody else can answer.
+  const mine = { _id: id, professional: req.auth.sub };
+
+  const answered = await Inquiry.findOneAndUpdate(
+    { ...mine, status: { $in: [InquiryStatus.SENT, InquiryStatus.READ] } },
+    { status },
+    { returnDocument: "after" }
+  ).populate(withRefs);
+
+  if (!answered) {
+    // Nothing matched: either it isn't theirs, or it was already answered.
+    return (await Inquiry.exists(mine))
+      ? res.status(409).json({ error: { message: "You've already answered this request" } })
+      : res.status(404).json({ error: { message: "Request not found" } });
+  }
+
+  // Tell the land owner what the answer was.
+  const landOwner = answered.landOwner as unknown as PopulatedRef;
+  const professional = answered.professional as unknown as PopulatedRef;
+  const accepted = status === InquiryStatus.ACCEPTED;
+  notify(String(landOwner._id), {
+    type: NotificationType.INQUIRY,
+    title: `${professional.name} ${accepted ? "accepted" : "declined"} your request`,
+    body: accepted
+      ? "Send them a message to plan the next step."
+      : "You can contact another professional.",
+    link: "/inquiries",
+    actorId: req.auth.sub,
+  });
+
+  return res.json({ data: { inquiry: toInquiryDto(answered) } });
 }
 
 /**
