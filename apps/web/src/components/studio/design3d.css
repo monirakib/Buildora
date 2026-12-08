@@ -336,6 +336,16 @@
 #bds-root .walk-hud .big{font-size:16px;font-weight:800;letter-spacing:-.02em}
 #bds-root .walk-hud .sm{font-size:12px;opacity:.75}
 
+/* Upstairs / downstairs, shown while walking. They sit above the walk overlay so
+   they can be clicked when the mouse is free, and above the camera buttons. */
+#bds-root .walk-floors{display:none;position:absolute;right:12px;bottom:64px;z-index:21;
+  flex-direction:column;gap:8px}
+#bds-root.walking .walk-floors:not([hidden]){display:flex}
+#bds-root .walk-floors .btn{justify-content:center;background:var(--pop2)}
+#bds-root .walk-floors .btn:disabled{opacity:.4}
+#bds-root .walk-key{border:1px solid var(--line2);border-radius:4px;padding:0 5px;font-size:10px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
 /* ─────────── RIGHT PANEL ─────────── */
 #bds-root .panel{width:298px;flex-shrink:0;background:var(--panel);border-left:1px solid var(--line);
   backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);
@@ -639,12 +649,11 @@ body:has(#bds-root.walk-full) [aria-label="Open Buildora Guide"]{display:none}
   font-size:12.5px;font-weight:700;box-shadow:var(--shadow)}
 #bds-root .walk-hint{position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
   width:max-content;max-width:calc(100% - 24px);text-align:center;font-weight:600}
-#bds-root .walk-hint[hidden],#bds-root .walk-floors[hidden]{display:none}
+#bds-root .walk-hint[hidden]{display:none}
 #bds-root .walk-stick{position:absolute;left:24px;bottom:calc(28px + env(safe-area-inset-bottom));
   width:120px;height:120px;border-radius:50%;background:rgba(28,25,23,.35);border:2px solid rgba(255,255,255,.7);
   display:flex;align-items:center;justify-content:center;touch-action:none}
 #bds-root .walk-knob{width:52px;height:52px;border-radius:50%;background:#fff;box-shadow:var(--shadow);pointer-events:none}
-#bds-root .walk-floors{position:absolute;right:16px;bottom:calc(28px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;gap:8px}
-#bds-root .walk-floors .btn{justify-content:center;background:var(--pop2)}
-#bds-root .walk-floors .btn:disabled{opacity:.4}
+#bds-root.walk-full .walk-floors{right:16px;bottom:calc(28px + env(safe-area-inset-bottom))}
+/* No keyboard on a phone, so no key hints. */
+#bds-root.walk-full .walk-key{display:none}

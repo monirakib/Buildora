@@ -305,7 +305,7 @@ test("8. the owner walks through the design on a phone", async ({ browser }) => 
   await send("touchEnd", []);
 
   const walked = await view();
-  expect(walked.yaw - start.yaw).toBeCloseTo(0.3); // 60 pixels of looking
+  expect(walked.yaw - start.yaw).toBeCloseTo(-0.3); // 60 pixels to the right turns right
   expect(walked.y).toBeCloseTo(start.y); // still at eye height
 
   // Letting go stops you.
@@ -377,4 +377,37 @@ test("a wrong password is refused", async ({ page }) => {
   await page.locator('button[type="submit"]').click();
   await expect(page.getByText(/invalid credentials/i)).toBeVisible();
   await expect(page).toHaveURL(/\/auth/);
+});
+
+test("9. the owner changes floors while walking on a computer", async ({ browser }) => {
+  const owner = await signIn(browser, "demo_owner");
+  const project = await openProject(owner, "Green Valley Residence");
+  await owner.goto(`${project}/studio`);
+  await expect(owner.locator("#boot")).toHaveClass(/off/);
+
+  /** How high the walker's eyes are. */
+  const height = () =>
+    owner.evaluate(() => {
+      const studio = window as unknown as { BDS: { camera: { position: { y: number } } } };
+      return studio.BDS.camera.position.y;
+    });
+
+  await expect(owner.locator("#walkUp")).toBeHidden();
+  await owner.locator("#btnWalk").click();
+  // Walking locks the mouse. Free it, as Esc does, so a button can be clicked.
+  await owner.waitForTimeout(300);
+  await owner.evaluate(() => document.exitPointerLock());
+  await expect(owner.locator("#walkHud")).toBeVisible();
+  await expect(owner.locator("#walkDown")).toBeDisabled(); // already on the ground floor
+  const start = await height();
+
+  await owner.locator("#walkUp").click();
+  await expect.poll(height).toBeCloseTo(start + 10.5);
+  await owner.keyboard.press("g");
+  await expect.poll(height).toBeCloseTo(start);
+
+  // Leaving the walk and then clicking the picture must not raise a script error.
+  await owner.keyboard.press("Escape");
+  await expect(owner.locator("#walkUp")).toBeHidden();
+  await owner.locator("#c3d").click();
 });

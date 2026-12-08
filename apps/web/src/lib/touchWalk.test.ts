@@ -19,15 +19,15 @@ describe("the thumbstick", () => {
 });
 
 describe("dragging to look", () => {
-  it("turns and tilts with the finger", () => {
+  it("looks the way the finger moves: right and up", () => {
     const view = dragLook(0, 0, 100, -40);
-    expect(view.yaw).toBeCloseTo(0.5);
-    expect(view.pitch).toBeCloseTo(-0.2);
+    expect(view.yaw).toBeCloseTo(-0.5); // a smaller yaw is a turn to the right
+    expect(view.pitch).toBeCloseTo(0.2); // a bigger pitch looks up
   });
 
   it("stops before looking straight up or down", () => {
-    expect(dragLook(0, 0, 0, 5000).pitch).toBe(1.2);
-    expect(dragLook(0, 0, 0, -5000).pitch).toBe(-1.2);
+    expect(dragLook(0, 0, 0, -5000).pitch).toBe(1.2);
+    expect(dragLook(0, 0, 0, 5000).pitch).toBe(-1.2);
   });
 });
 
