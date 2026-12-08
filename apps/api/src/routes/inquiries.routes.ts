@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createInquiry, listMyInquiries } from "../controllers/inquiries.controller";
+import { answerInquiry, createInquiry, listMyInquiries } from "../controllers/inquiries.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
@@ -18,3 +18,5 @@ inquiriesRouter.post(
   createInquiry
 );
 inquiriesRouter.get("/mine", requireAuth, listMyInquiries);
+// The professional's answer. The controller checks the request is theirs.
+inquiriesRouter.patch("/:id", requireAuth, requireVerified, answerInquiry);
