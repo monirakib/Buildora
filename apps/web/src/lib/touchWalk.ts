@@ -21,13 +21,16 @@ export function stickValue(dx: number, dy: number) {
 }
 
 /**
- * The view angles after a finger has dragged (dx, dy) pixels. The picture
- * follows the finger, as in a street view: drag right to look left.
+ * The view angles after a finger has dragged (dx, dy) pixels. The view turns the
+ * way the finger moves, as in a phone game: drag right to look right, drag up to
+ * look up.
  */
 export function dragLook(yaw: number, pitch: number, dx: number, dy: number) {
-  const tilted = pitch + dy * LOOK_PER_PIXEL;
+  // Both are subtracted: in three.js a bigger yaw turns left, and screen y grows
+  // downwards while a bigger pitch looks up.
+  const tilted = pitch - dy * LOOK_PER_PIXEL;
   return {
-    yaw: yaw + dx * LOOK_PER_PIXEL,
+    yaw: yaw - dx * LOOK_PER_PIXEL,
     pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, tilted)),
   };
 }

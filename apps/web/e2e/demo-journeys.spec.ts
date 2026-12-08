@@ -305,7 +305,7 @@ test("8. the owner walks through the design on a phone", async ({ browser }) => 
   await send("touchEnd", []);
 
   const walked = await view();
-  expect(walked.yaw - start.yaw).toBeCloseTo(0.3); // 60 pixels of looking
+  expect(walked.yaw - start.yaw).toBeCloseTo(-0.3); // 60 pixels to the right turns right
   expect(walked.y).toBeCloseTo(start.y); // still at eye height
 
   // Letting go stops you.
