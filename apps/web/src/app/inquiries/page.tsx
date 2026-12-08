@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { InquiryStatus, UserRole, type Inquiry } from "@buildora/shared";
 import { appendPage, LoadMore } from "@/components/ui/LoadMore";
-import { listMyInquiries } from "@/lib/api";
+import { answerInquiry, listMyInquiries } from "@/lib/api";
+import { openConversation } from "@/lib/apiMessages";
 import { useSession } from "@/store/useSession";
 import { Navbar } from "@/components/landing/Navbar";
 import { professionalCopy } from "@/components/professionals/roleCopy";
@@ -44,6 +45,10 @@ export default function InquiriesPage() {
   const [loading, setLoading] = useState(true);
   const [nextPage, setNextPage] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The card whose button was pressed, and what went wrong with it. Kept apart
+  // from `error` above, which replaces the whole list.
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -71,6 +76,40 @@ export default function InquiriesPage() {
     const result = await listMyInquiries(token!, page);
     setInquiries((shown) => appendPage(shown, result.inquiries));
     setNextPage(result.hasMore ? page + 1 : null);
+  }
+
+  async function answer(q: Inquiry, status: InquiryStatus.ACCEPTED | InquiryStatus.DECLINED) {
+    if (
+      status === InquiryStatus.DECLINED &&
+      !window.confirm(`Decline the request from ${q.landOwner.name}? This can't be undone.`)
+    ) {
+      return;
+    }
+    setBusyId(q.id);
+    setActionError(null);
+    try {
+      const updated = await answerInquiry(token!, q.id, status);
+      // Swap just this card for the saved copy.
+      setInquiries((shown) => shown.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Couldn't answer the request";
+      setActionError({ id: q.id, message });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function startChat(inquiryId: string, otherUserId: string) {
+    setBusyId(inquiryId);
+    setActionError(null);
+    try {
+      const conversation = await openConversation(token!, otherUserId);
+      router.push(`/messages?c=${conversation.id}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Couldn't open the conversation";
+      setActionError({ id: inquiryId, message });
+      setBusyId(null);
+    }
   }
 
   const isLandOwner = user?.role === UserRole.LAND_OWNER;
@@ -127,6 +166,9 @@ export default function InquiriesPage() {
                   // Land owner sees who they contacted; professional sees who contacted them.
                   const other = isLandOwner ? q.professional : q.landOwner;
                   const otherCompany = isLandOwner ? q.professional.company : undefined;
+                  const waiting =
+                    q.status === InquiryStatus.SENT || q.status === InquiryStatus.READ;
+                  const busy = busyId === q.id;
                   return (
                     <li
                       key={q.id}
@@ -144,7 +186,10 @@ export default function InquiriesPage() {
                         <span
                           className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${statusStyles[q.status]}`}
                         >
-                          {statusLabels[q.status]}
+                          {/* "Sent" is the sender's word; to the receiver it's new. */}
+                          {!isLandOwner && q.status === InquiryStatus.SENT
+                            ? "New"
+                            : statusLabels[q.status]}
                         </span>
                       </div>
                       <p className="mt-3 text-sm whitespace-pre-line text-stone-700 dark:text-slate-300">
@@ -164,6 +209,43 @@ export default function InquiriesPage() {
                           </>
                         )}
                       </p>
+                      {q.status !== InquiryStatus.DECLINED && (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          {!isLandOwner && waiting && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => answer(q, InquiryStatus.ACCEPTED)}
+                                className="btn-primary rounded-full px-5 py-2 text-sm"
+                              >
+                                Accept
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => answer(q, InquiryStatus.DECLINED)}
+                                className="btn-secondary rounded-full px-5 py-2 text-sm"
+                              >
+                                Decline
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => startChat(q.id, other.id)}
+                            className="btn-secondary rounded-full px-5 py-2 text-sm"
+                          >
+                            Message
+                          </button>
+                        </div>
+                      )}
+                      {actionError?.id === q.id && (
+                        <p role="alert" className="alert alert-danger mt-3">
+                          {actionError.message}
+                        </p>
+                      )}
                     </li>
                   );
                 })}
