@@ -657,3 +657,23 @@ body:has(#bds-root.walk-full) [aria-label="Open Buildora Guide"]{display:none}
 #bds-root.walk-full .walk-floors{right:16px;bottom:calc(28px + env(safe-area-inset-bottom))}
 /* No keyboard on a phone, so no key hints. */
 #bds-root.walk-full .walk-key{display:none}
+/* A quick second tap on a button must not zoom the page. */
+#bds-root.walk-full button{touch-action:manipulation}
+/* Fill the visible screen exactly, so no control hides behind a browser bar. */
+#bds-root.walk-full #app{height:100%}
+
+#bds-root .walk-actions{display:flex;gap:8px;flex-shrink:0}
+#bds-root .walk-rotate{background:var(--pop2)}
+/* A long room name is cut short rather than pushing the buttons off. */
+#bds-root .walk-top .walk-chip{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+/* Sideways: the walk screen turned a quarter, for a phone held on its side. A
+   page can't rotate an iPhone's screen, so we rotate the page instead. Only while
+   the phone is upright: if it rotates by itself, the view is already sideways. */
+@media (orientation:portrait){
+  #bds-root.walk-full.walk-sideways{inset:0 auto auto 100%;width:100dvh;height:100vw;
+    transform:rotate(90deg);transform-origin:top left}
+}
+@media (orientation:landscape){
+  #bds-root .walk-rotate{display:none}
+}

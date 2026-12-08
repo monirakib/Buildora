@@ -316,8 +316,36 @@ test("8. the owner walks through the design on a phone", async ({ browser }) => 
   await expect(page.locator("#walkWhere")).toContainText("First floor");
   expect((await view()).y).toBeCloseTo(start.y + 10.5);
 
+  // Turned sideways, for a phone with rotation lock on.
+  expect(start.fov).toBe(90); // wide, because the screen is tall
+  await page.locator("#walkRotate").tap();
+  await expect.poll(async () => (await view()).fov).toBe(60);
+  const turned = await view();
+
+  // Down the screen is now the view's right...
+  await send("touchStart", [{ id: 3, x: 200, y: 400 }]);
+  await send("touchMove", [{ id: 3, x: 200, y: 460 }]);
+  await send("touchEnd", []);
+  await expect.poll(async () => (await view()).yaw - turned.yaw).toBeCloseTo(-0.3);
+
+  // ...and a push to the right of the screen walks forward.
+  const before = await view();
+  const circle = (await page.locator("#walkStick").boundingBox())!;
+  const middle = { id: 4, x: circle.x + circle.width / 2, y: circle.y + circle.height / 2 };
+  await send("touchStart", [middle]);
+  await send("touchMove", [{ ...middle, x: middle.x + 44 }]);
+  await expect
+    .poll(async () => {
+      const now = await view();
+      // How far we have gone in the direction we were facing.
+      return -(now.x - before.x) * Math.sin(before.yaw) - (now.z - before.z) * Math.cos(before.yaw);
+    })
+    .toBeGreaterThan(1);
+  await send("touchEnd", []);
+
   await page.locator("#walkDone").tap();
   await expect(page.locator(".topbar")).toBeVisible();
+  await expect(page.locator("#bds-root")).not.toHaveClass(/walk-sideways/);
   expect((await view()).fov).toBe(45);
   await phone.close();
 });

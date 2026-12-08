@@ -49,7 +49,7 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { furnishRoom } from "../../lib/furnishRoom";
-import { STICK_RADIUS, dragLook, startingView, stickValue } from "../../lib/touchWalk";
+import { STICK_RADIUS, dragLook, startingView, stickValue, toSideways, walkFov } from "../../lib/touchWalk";
 
 /**
  * Start the studio inside `root` and return the function that shuts it down.
@@ -2348,11 +2348,9 @@ function startTouchWalk(){
   }
   // Yaw before pitch, so that turning never tips the horizon.
   camP.rotation.reorder('YXZ');
-  // A tall narrow screen shows a keyhole at the usual 45 degrees.
-  camP.fov = 70;
   root.classList.add('walk-full');
   $('#walkHint').hidden = false;
-  resize3D();
+  resize3D();            // also widens the camera to suit the screen
 }
 function endTouchWalk(){
   touchWalking = false;
@@ -2361,7 +2359,7 @@ function endTouchWalk(){
   camP.fov = 45;
   camP.rotation.reorder('XYZ');
   camP.updateProjectionMatrix();
-  root.classList.remove('walk-full');
+  root.classList.remove('walk-full', 'walk-sideways');
 }
 /** The up and down buttons: only for a building with more than one floor. */
 function showWalkFloor(){
@@ -2385,9 +2383,16 @@ function showWalkPlace(){
   if (label.textContent !== text) label.textContent = text;
 }
 
+/** A finger's movement as the walk view sees it, turned sideways or not. */
+function inView(dx, dy){
+  // The CSS only turns the view while the phone itself is upright.
+  const turned = root.classList.contains('walk-sideways') && matchMedia('(orientation: portrait)').matches;
+  return turned ? toSideways(dx, dy) : { dx, dy };
+}
 function moveStick(e){
   const box = $('#walkStick').getBoundingClientRect();
-  Object.assign(stick, stickValue(e.clientX - box.left - box.width/2, e.clientY - box.top - box.height/2));
+  const { dx, dy } = inView(e.clientX - box.left - box.width/2, e.clientY - box.top - box.height/2);
+  Object.assign(stick, stickValue(dx, dy));
   $('#walkKnob').style.transform = `translate(${stick.side * STICK_RADIUS}px, ${-stick.forward * STICK_RADIUS}px)`;
 }
 function releaseStick(){
@@ -2416,7 +2421,8 @@ on(cv3, 'pointerdown', e => {
 });
 on(cv3, 'pointermove', e => {
   if (!lookFinger || e.pointerId !== lookFinger.id) return;
-  const view = dragLook(camP.rotation.y, camP.rotation.x, e.clientX - lookFinger.x, e.clientY - lookFinger.y);
+  const { dx, dy } = inView(e.clientX - lookFinger.x, e.clientY - lookFinger.y);
+  const view = dragLook(camP.rotation.y, camP.rotation.x, dx, dy);
   camP.rotation.set(view.pitch, view.yaw, 0);
   lookFinger.x = e.clientX; lookFinger.y = e.clientY;
 });
@@ -2429,13 +2435,17 @@ on(window, 'keyup',   e => { keys[e.code] = false; });
 
 // ── Resize + render loop ──────────────────────────────────────────
 function resize3D(){
-  const r = $('#pane3d').getBoundingClientRect();
-  if (r.width < 2 || r.height < 2) return;
-  renderer.setSize(r.width, r.height, false);
-  camP.aspect = r.width / r.height;
+  // offsetWidth/Height, not getBoundingClientRect: the sideways walk view is
+  // turned with CSS, and a bounding box would report its sides swapped.
+  const pane = $('#pane3d');
+  const width = pane.offsetWidth, height = pane.offsetHeight;
+  if (width < 2 || height < 2) return;
+  renderer.setSize(width, height, false);
+  camP.aspect = width / height;
+  if (touchWalking) camP.fov = walkFov(camP.aspect);
   camP.updateProjectionMatrix();
   const half = (camO.top - camO.bottom)/2 || 30;
-  const asp = r.width / r.height;
+  const asp = width / height;
   camO.left = -half*asp; camO.right = half*asp;
   camO.updateProjectionMatrix();
 }
@@ -5213,6 +5223,7 @@ $('#btnShadow').onclick = e => {
 $('#btnWalk').onclick = () => walking ? exitWalk() : enterWalk();
 $('#walkStart').onclick = enterWalk;
 $('#walkDone').onclick = exitWalk;
+$('#walkRotate').onclick = () => { root.classList.toggle('walk-sideways'); resize3D(); };
 $('#walkUp').onclick = () => walkToFloor(1);
 $('#walkDown').onclick = () => walkToFloor(-1);
 $('#btnHome').onclick = () => frameScene();
