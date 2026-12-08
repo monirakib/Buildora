@@ -270,7 +270,10 @@ export function StudioShell({ projectId }: { projectId: string }) {
               <div className="walk-touch">
                 <div className="walk-top">
                   <span className="walk-chip" id="walkWhere"></span>
-                  <button type="button" className="btn primary" id="walkDone">Done</button>
+                  <div className="walk-actions">
+                    <button type="button" className="btn walk-rotate" id="walkRotate">⟳ Rotate</button>
+                    <button type="button" className="btn primary" id="walkDone">Done</button>
+                  </div>
                 </div>
                 <div className="walk-chip walk-hint" id="walkHint">Push the circle to walk. Drag the picture to look.</div>
                 <div className="walk-stick" id="walkStick" aria-label="Move">

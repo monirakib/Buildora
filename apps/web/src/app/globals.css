@@ -1004,3 +1004,14 @@ html.splash .splash-screen {
 .link-slide:hover > span {
   translate: 0 -100%;
 }
+
+/* iPhones zoom the whole page when you tap a field whose text is under 16px, and
+   stay zoomed on the pages after it. `!important` because this has to beat the
+   smaller sizes set by `text-sm` and by the design studio's own stylesheet. */
+@media (pointer: coarse) {
+  input:not(.text-lg),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
