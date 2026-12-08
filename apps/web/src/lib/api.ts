@@ -7,6 +7,7 @@ import type {
   EducationEntry,
   IabCheck,
   Inquiry,
+  InquiryStatus,
   NidCheck,
   Paginated,
   PortfolioProject,
@@ -448,6 +449,20 @@ export async function createInquiry(
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(input),
+  });
+  return res.data.inquiry;
+}
+
+/** PATCH /api/inquiries/:id — the professional accepts or declines a request. */
+export async function answerInquiry(
+  token: string,
+  inquiryId: string,
+  status: InquiryStatus.ACCEPTED | InquiryStatus.DECLINED
+): Promise<Inquiry> {
+  const res = await request<{ data: { inquiry: Inquiry } }>(`/api/inquiries/${inquiryId}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ status }),
   });
   return res.data.inquiry;
 }
