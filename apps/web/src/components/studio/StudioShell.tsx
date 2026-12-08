@@ -263,7 +263,7 @@ export function StudioShell({ projectId }: { projectId: string }) {
               </div>
               <div className="walk-hud" id="walkHud">
                 <div className="big">Walk mode</div>
-                <div className="sm">Click to look around · W A S D to move · Shift to run · Esc to exit</div>
+                <div className="sm">Click to look around · W A S D to move · Shift to run · T / G to change floor · Esc to exit</div>
               </div>
               {/* Walking on a touch screen. */}
               <button type="button" className="walk-start" id="walkStart">Walk through</button>
@@ -276,10 +276,11 @@ export function StudioShell({ projectId }: { projectId: string }) {
                 <div className="walk-stick" id="walkStick" aria-label="Move">
                   <div className="walk-knob" id="walkKnob"></div>
                 </div>
-                <div className="walk-floors" id="walkFloors">
-                  <button type="button" className="btn" id="walkUp">▲ Upstairs</button>
-                  <button type="button" className="btn" id="walkDown">▼ Downstairs</button>
-                </div>
+              </div>
+              {/* Outside .walk-touch, because desktop walking shows these too. */}
+              <div className="walk-floors" id="walkFloors">
+                <button type="button" className="btn" id="walkUp">▲ Upstairs <kbd className="walk-key">T</kbd></button>
+                <button type="button" className="btn" id="walkDown">▼ Downstairs <kbd className="walk-key">G</kbd></button>
               </div>
             </div>
           </main>
