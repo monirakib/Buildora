@@ -2303,7 +2303,8 @@ function enterWalk(){
 }
 function startMouseWalk(){
   $('#walkHud').classList.add('on');
-  const start = () => plc.lock();
+  // `?.` because the canvas listener below outlives the walk, when plc is null.
+  const start = () => plc?.lock();
   $('#walkHud').onclick = start;
   cv3.addEventListener('click', start);
   plc.addEventListener('lock', () => $('#walkHud').classList.remove('on'));
