@@ -53,7 +53,11 @@ const BOQ_RATES = [
   {
     description: "RCC works (1:1.5:3) including shuttering",
     unit: "cft",
-    quantityPerSqft: 0.09,
+    // A multistorey frame (footings, columns, beams, a 5 inch slab, stairs)
+    // takes roughly 0.3 m3 of concrete per m2 of floor, which is about 1.1 cft
+    // per square foot. It also agrees with the steel line below: 3.2 kg of bar
+    // per sqft over ~1.1 cft of concrete is ~100 kg per m3, a normal ratio.
+    quantityPerSqft: 1.1,
     ratePerUnitBdt: 520,
     category: "Structure",
     order: 40,
@@ -222,6 +226,19 @@ async function main() {
     console.log(`[seed:build] inserted ${BOQ_RATES.length} BOQ rates`);
   } else {
     console.log(`[seed:build] ${rateCount} BOQ rates already present, left alone`);
+  }
+
+  // The first version of this seed shipped the RCC quantity as 0.09 cft per
+  // sqft, about a tenth of what a building frame uses, which made every
+  // generated BOQ far too cheap. Databases seeded then still carry it. Fix it
+  // only where it is exactly that old value, so a figure an admin has since
+  // chosen is never touched, and running this again changes nothing.
+  const fixed = await BoqRate.updateOne(
+    { description: /^RCC works/, quantityPerSqft: 0.09 },
+    { $set: { quantityPerSqft: 1.1 } }
+  );
+  if (fixed.modifiedCount > 0) {
+    console.log("[seed:build] corrected the RCC quantity from 0.09 to 1.1 cft per sqft");
   }
 
   const templateCount = await InspectionTemplate.countDocuments();
