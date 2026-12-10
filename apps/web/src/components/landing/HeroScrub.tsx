@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { FRAME_COUNT, frameSrc, type ThemeMode } from "@/lib/frames";
+import {
+  chooseFrameStride,
+  FRAME_COUNT,
+  frameSrc,
+  framesToLoad,
+  readFrameBudget,
+  type ThemeMode,
+} from "@/lib/frames";
 import { gsap, useGSAP } from "@/lib/gsap";
 import { smoothScrollToId } from "@/lib/smoothScroll";
 import { useTheme } from "@/store/useTheme";
@@ -57,6 +64,11 @@ export function HeroScrub() {
   const framesRef = useRef<FrameSets>({ day: [], night: [] });
   const loadedCountRef = useRef<Record<ThemeMode, number>>({ day: 0, night: 0 });
   const startedRef = useRef<Record<ThemeMode, boolean>>({ day: false, night: false });
+  // How many frames each set will download (known once loading starts), so the
+  // loading pill reaches 100% even when frames are skipped.
+  const plannedRef = useRef<Record<ThemeMode, number>>({ day: 0, night: 0 });
+  // Load every Nth frame; decided once, from the visitor's connection and screen.
+  const strideRef = useRef<number | null>(null);
   const modeRef = useRef<ThemeMode>(mode);
   const lastDrawnRef = useRef<{ img: HTMLImageElement; mode: ThemeMode } | null>(null);
   const fadeRef = useRef<{ from: HTMLImageElement; startedAt: number } | null>(null);
@@ -64,15 +76,20 @@ export function HeroScrub() {
   // GSAP scrubs this object's `frame` as you scroll; the canvas loop reads it.
   const playheadRef = useRef({ frame: 0 });
 
-  // Kick off (or resume) loading a frame set with a small worker pool.
+  // Start loading a frame set with a small worker pool. Only the visible theme
+  // is loaded; the other one waits until the visitor actually switches to it.
   function ensureSetLoading(m: ThemeMode) {
     if (startedRef.current[m]) return;
     startedRef.current[m] = true;
+    if (strideRef.current === null) strideRef.current = chooseFrameStride(readFrameBudget());
+    // Nearest to the current scroll position first (frame 0 on a fresh page).
+    const order = framesToLoad(strideRef.current, Math.round(playheadRef.current.frame));
+    plannedRef.current[m] = order.length;
     const images = framesRef.current[m];
     let next = 0;
     const worker = () => {
-      if (next >= FRAME_COUNT) return;
-      const i = next++;
+      if (next >= order.length) return;
+      const i = order[next++]!;
       const img = new Image();
       img.onload = () => {
         images[i] = img;
@@ -182,9 +199,6 @@ export function HeroScrub() {
 
   useEffect(() => {
     ensureSetLoading(modeRef.current);
-    // Prefetch the other set once the browser is idle so toggling feels instant.
-    const other: ThemeMode = modeRef.current === "day" ? "night" : "day";
-    const idle = window.setTimeout(() => ensureSetLoading(other), 4000);
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -255,10 +269,11 @@ export function HeroScrub() {
       // Tiny loading indicator until the active set is fully cached.
       if (loadPillRef.current) {
         const count = loadedCountRef.current[m];
-        const done = count >= FRAME_COUNT;
+        const total = plannedRef.current[m] || FRAME_COUNT;
+        const done = count >= total;
         loadPillRef.current.style.opacity = done ? "0" : "1";
         if (!done) {
-          loadPillRef.current.textContent = `Loading scene ${Math.round((count / FRAME_COUNT) * 100)}%`;
+          loadPillRef.current.textContent = `Loading scene ${Math.round((count / total) * 100)}%`;
         }
       }
     };
@@ -266,7 +281,6 @@ export function HeroScrub() {
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(idle);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
