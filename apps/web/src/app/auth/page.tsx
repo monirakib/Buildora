@@ -677,6 +677,16 @@ export default function AuthPage() {
                         autoComplete={isSignup ? "new-password" : "current-password"}
                       />
                       {isSignup && <p className={hintClass}>At least 8 characters.</p>}
+                      {mode === "login" && (
+                        <p className="mt-1.5 text-right text-xs font-medium">
+                          <Link
+                            href="/forgot-password"
+                            className="text-amber-700 hover:underline dark:text-amber-400"
+                          >
+                            Forgot password?
+                          </Link>
+                        </p>
+                      )}
                     </div>
 
                     {isSignup && (
