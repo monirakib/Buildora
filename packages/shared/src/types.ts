@@ -1134,6 +1134,11 @@ export interface Product {
   unit: string;
   priceBdt: number;
   imageUrl?: string;
+  /**
+   * Units on hand. Missing means the seller isn't counting, so orders are
+   * unlimited; 0 means sold out.
+   */
+  stock?: number;
   /** Sellers can pause a listing without deleting it. */
   isActive: boolean;
   createdAt: string;

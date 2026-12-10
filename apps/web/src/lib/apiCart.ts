@@ -53,14 +53,21 @@ export async function clearCart(token: string): Promise<Cart> {
   return res.data.cart;
 }
 
-/** POST /api/marketplace/cart/checkout — one order per line, then an empty cart. */
+/**
+ * POST /api/marketplace/cart/checkout — one order per line, then an empty cart.
+ * Lines the seller couldn't fill (out of stock) stay in the cart, and
+ * `notOrdered` says why, one message per line.
+ */
 export async function checkoutCart(
   token: string,
   input: CartCheckoutInput
-): Promise<{ orders: MarketOrder[]; cart: Cart }> {
-  const res = await request<{ data: { orders: MarketOrder[]; cart: Cart } }>(
-    "/api/marketplace/cart/checkout",
-    { method: "POST", headers: authed(token), body: JSON.stringify(input) }
-  );
+): Promise<{ orders: MarketOrder[]; notOrdered: string[]; cart: Cart }> {
+  const res = await request<{
+    data: { orders: MarketOrder[]; notOrdered: string[]; cart: Cart };
+  }>("/api/marketplace/cart/checkout", {
+    method: "POST",
+    headers: authed(token),
+    body: JSON.stringify(input),
+  });
   return res.data;
 }

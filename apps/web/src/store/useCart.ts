@@ -30,7 +30,10 @@ interface CartState {
   setQuantity: (token: string, productId: string, quantity: number) => void;
   remove: (token: string, productId: string) => Promise<void>;
   clear: (token: string) => Promise<void>;
-  checkout: (token: string, input: CartCheckoutInput) => Promise<MarketOrder[]>;
+  checkout: (
+    token: string,
+    input: CartCheckoutInput
+  ) => Promise<{ orders: MarketOrder[]; notOrdered: string[] }>;
   openDrawer: () => void;
   closeDrawer: () => void;
   reset: () => void;
@@ -133,9 +136,9 @@ export const useCart = create<CartState>((set, get) => {
     },
 
     checkout: async (token, input) => {
-      const { orders, cart } = await api.checkoutCart(token, input);
+      const { orders, notOrdered, cart } = await api.checkoutCart(token, input);
       set({ cart });
-      return orders;
+      return { orders, notOrdered };
     },
 
     openDrawer: () => set({ open: true }),

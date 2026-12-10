@@ -185,6 +185,8 @@ export function CartDrawer() {
 
   const [step, setStep] = useState<Step>("cart");
   const [placed, setPlaced] = useState<MarketOrder[]>([]);
+  // Lines the seller couldn't fill, which are still in the cart.
+  const [notOrdered, setNotOrdered] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -272,13 +274,14 @@ export function CartDrawer() {
     setBusy(true);
     setError(null);
     try {
-      const orders = await checkout(token, {
+      const { orders, notOrdered: left } = await checkout(token, {
         deliveryAddress: form.deliveryAddress,
         phone: form.phone,
         note: form.note || undefined,
         projectId: form.projectId || undefined,
       });
       setPlaced(orders);
+      setNotOrdered(left);
       setStep("done");
       toast.success(`${orders.length} order${orders.length === 1 ? "" : "s"} placed`);
     } catch (err) {
@@ -582,6 +585,16 @@ export function CartDrawer() {
                 ? `${placed[0].seller.company || placed[0].seller.name} has been notified and will confirm a delivery date.`
                 : "Every seller has been notified. Each will confirm a delivery date for their part."}
             </p>
+            {notOrdered.length > 0 && (
+              <div className="alert alert-danger mt-5 max-w-xs text-left text-sm">
+                <p className="font-bold">Not ordered, still in your cart:</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {notOrdered.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="mt-8 flex flex-col gap-2">
               <Link
                 href="/marketplace/orders"

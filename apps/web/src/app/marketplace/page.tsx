@@ -56,6 +56,11 @@ function ProductCard({ product: p }: { product: Product }) {
         <span className="absolute top-3 left-3 rounded-full border border-white/40 bg-stone-950/60 px-2.5 py-1 text-[0.68rem] font-bold tracking-wide text-white uppercase backdrop-blur">
           {categoryLabels[p.category]}
         </span>
+        {p.stock === 0 && (
+          <span className="absolute top-3 right-3 rounded-full bg-red-600 px-2.5 py-1 text-[0.68rem] font-bold tracking-wide text-white uppercase">
+            Sold out
+          </span>
+        )}
       </div>
 
       <div className="flex flex-1 flex-col p-5">
@@ -81,6 +86,11 @@ function ProductCard({ product: p }: { product: Product }) {
           </p>
           <AddToCartButton product={p} imageEl={imageRef} size="md" />
         </div>
+        {p.stock !== undefined && p.stock > 0 && p.stock <= 10 && (
+          <p className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">
+            Only {p.stock} left
+          </p>
+        )}
       </div>
     </article>
   );

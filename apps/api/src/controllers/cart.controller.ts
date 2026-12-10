@@ -5,6 +5,7 @@ import type { Cart as CartShape, MarketOrder as MarketOrderShape } from "@buildo
 import { Cart } from "../models/Cart";
 import { Product } from "../models/Product";
 import { placeOrderFor } from "../services/orders";
+import { OutOfStockError } from "../services/stock";
 import { sellerSelect, toOrder, toProduct } from "./marketplace.controller";
 
 /**
@@ -184,36 +185,58 @@ export async function checkoutCart(req: Request, res: Response) {
   }
 
   const orders: MarketOrderShape[] = [];
+  // Lines the seller can't fill right now stay in the cart, with the reason.
+  const notOrdered: string[] = [];
+  const stayInCart: typeof cart.items = [];
   const unhandled = [...cart.items];
   try {
     for (const line of cart.items) {
       const product = await Product.findOne({ _id: line.product, isActive: true });
       if (product) {
-        const doc = await placeOrderFor({
-          buyerId: req.auth!.sub,
-          product,
-          quantity: line.quantity,
-          deliveryAddress,
-          phone,
-          note,
-          projectId,
-        });
-        orders.push(toOrder(doc));
+        try {
+          const doc = await placeOrderFor({
+            buyerId: req.auth!.sub,
+            product,
+            quantity: line.quantity,
+            deliveryAddress,
+            phone,
+            note,
+            projectId,
+          });
+          orders.push(toOrder(doc));
+        } catch (err) {
+          if (!(err instanceof OutOfStockError)) throw err;
+          notOrdered.push(err.message);
+          stayInCart.push(line);
+        }
       }
       unhandled.shift();
     }
   } catch (err) {
     // Put back whatever wasn't ordered, so a failure never loses the cart.
-    await Cart.updateOne({ _id: cart._id }, { $push: { items: { $each: unhandled } } });
+    await Cart.updateOne(
+      { _id: cart._id },
+      { $push: { items: { $each: [...stayInCart, ...unhandled] } } }
+    );
     throw err;
   }
 
   if (orders.length === 0) {
     await Cart.updateOne({ _id: cart._id }, { $set: { items: cart.items } });
-    return res
-      .status(409)
-      .json({ error: { message: "Everything in your cart is no longer available" } });
+    return res.status(409).json({
+      error: {
+        message:
+          notOrdered.length > 0
+            ? notOrdered.join(". ")
+            : "Everything in your cart is no longer available",
+      },
+    });
+  }
+  if (stayInCart.length > 0) {
+    await Cart.updateOne({ _id: cart._id }, { $push: { items: { $each: stayInCart } } });
   }
 
-  return res.status(201).json({ data: { orders, cart: await loadCart(req.auth!.sub) } });
+  return res
+    .status(201)
+    .json({ data: { orders, notOrdered, cart: await loadCart(req.auth!.sub) } });
 }

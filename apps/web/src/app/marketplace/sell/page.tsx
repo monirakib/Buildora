@@ -32,6 +32,8 @@ const emptyForm = {
   description: "",
   unit: "",
   priceBdt: "",
+  // Blank = don't count stock (orders are unlimited).
+  stock: "",
   imageUrl: "",
 };
 
@@ -95,6 +97,8 @@ export default function SellPage() {
       description: form.description || undefined,
       unit: form.unit,
       priceBdt: Number(form.priceBdt),
+      // null tells the API to stop counting; a number sets the units on hand.
+      stock: form.stock === "" ? null : Number(form.stock),
       imageUrl: form.imageUrl || undefined,
     };
   }
@@ -130,6 +134,7 @@ export default function SellPage() {
       description: p.description ?? "",
       unit: p.unit,
       priceBdt: String(p.priceBdt),
+      stock: p.stock === undefined ? "" : String(p.stock),
       imageUrl: p.imageUrl ?? "",
     });
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -267,6 +272,15 @@ export default function SellPage() {
                     className={inputClass}
                   />
                 </div>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="Units in stock (optional, leave blank to sell without a limit)"
+                  value={form.stock}
+                  onChange={(e) => setForm((f) => ({ ...f, stock: e.target.value }))}
+                  className={`${inputClass} sm:col-span-2`}
+                />
                 <textarea
                   rows={2}
                   maxLength={1000}
@@ -350,6 +364,16 @@ export default function SellPage() {
                     </p>
                     <p className="text-sm text-stone-600 dark:text-slate-400">
                       {categoryLabels[p.category]} · {formatBdt(p.priceBdt)} / {p.unit}
+                      {p.stock !== undefined && (
+                        <span
+                          className={
+                            p.stock === 0 ? " font-semibold text-red-600 dark:text-red-400" : ""
+                          }
+                        >
+                          {" "}
+                          · {p.stock === 0 ? "Sold out" : `${p.stock} in stock`}
+                        </span>
+                      )}
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-2 text-xs font-bold">

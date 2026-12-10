@@ -40,6 +40,8 @@ export interface ProductInput {
   unit: string;
   priceBdt: number;
   imageUrl?: string;
+  /** Units on hand. null (or leaving it out) means "don't count stock". */
+  stock?: number | null;
   isActive?: boolean;
 }
 

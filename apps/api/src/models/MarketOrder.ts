@@ -31,6 +31,8 @@ export interface MarketOrderDoc {
   paidAt?: Date;
   /** SSLCommerz reference for the payment that settled this order. */
   paymentRef?: string;
+  /** True while this order holds units out of the listing's stock; see services/stock.ts. */
+  stockHeld?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -77,6 +79,7 @@ const marketOrderSchema = new Schema<MarketOrderDoc>(
     project: { type: Schema.Types.ObjectId, ref: "Project" },
     deliveryDistanceKm: { type: Number, min: 0 },
     deliveryDurationMin: { type: Number, min: 0 },
+    stockHeld: { type: Boolean },
   },
   { timestamps: true }
 );

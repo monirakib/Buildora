@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 import { env } from "../config/env";
+import { OutOfStockError } from "../services/stock";
 
 export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: { message: "Route not found" } });
@@ -31,6 +32,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         code: "NID_ALREADY_REGISTERED",
         message: "Another Buildora account is already registered with this NID.",
       },
+    });
+  }
+
+  // A buyer asked for more than the seller has on hand.
+  if (err instanceof OutOfStockError) {
+    return res.status(409).json({
+      error: { code: "OUT_OF_STOCK", message: err.message, available: err.available },
     });
   }
 
