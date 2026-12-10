@@ -2,9 +2,11 @@ import cron, { type ScheduledTask } from "node-cron";
 import { dhakaDateKey } from "@buildora/shared";
 import { env } from "../config/env";
 import { landTaxReminders } from "./landVault";
+import { maintenanceReminders, warrantyReminders } from "./aftercare";
 
 /**
- * The daily reminders: land tax receipts about to stop being current.
+ * The daily reminders: land tax receipts about to stop being current,
+ * warranties about to run out, and maintenance jobs falling due.
  *
  * Two triggers, for the reason priceCron.ts explains at length: an in-process
  * timer (free, but a sleeping Render instance has no timers) and
@@ -18,6 +20,8 @@ let running: Promise<RemindersRun> | null = null;
 export interface RemindersRun {
   day: string;
   landTax: number;
+  warranties: number;
+  maintenance: number;
 }
 
 /** Runs every reminder for today (Dhaka time). A run already going is joined. */
@@ -25,9 +29,15 @@ export function runReminders(now = new Date()): Promise<RemindersRun> {
   if (running) return running;
   running = (async () => {
     const day = dhakaDateKey(now);
-    const landTax = await landTaxReminders(day);
-    if (landTax > 0) console.log(`[reminders] ${day}: ${landTax} land tax reminder(s) sent`);
-    return { day, landTax };
+    const run = {
+      day,
+      landTax: await landTaxReminders(day),
+      warranties: await warrantyReminders(day),
+      maintenance: await maintenanceReminders(day),
+    };
+    const total = run.landTax + run.warranties + run.maintenance;
+    if (total > 0) console.log(`[reminders] ${day}: ${total} reminder(s) sent`, run);
+    return run;
   })().finally(() => {
     running = null;
   });

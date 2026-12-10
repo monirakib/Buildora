@@ -526,6 +526,8 @@ export enum NotificationType {
   RFQ = "RFQ",
   /** The land tax receipt in the vault is about to stop being current, or has. */
   LAND_TAX = "LAND_TAX",
+  /** A warranty about to run out, maintenance falling due, or a warranty claim. */
+  AFTERCARE = "AFTERCARE",
 }
 
 /** A buyer's request for quotes on a list of materials. */

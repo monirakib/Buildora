@@ -23,6 +23,7 @@ import {
   Trash2,
   TrendingUp,
   Wallet,
+  Wrench,
   X,
 } from "lucide-react";
 import { NotificationType, type AppNotification } from "@buildora/shared";
@@ -115,6 +116,10 @@ const TYPE_STYLES: Record<
     icon: Landmark,
     tone: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
   },
+  [NotificationType.AFTERCARE]: {
+    icon: Wrench,
+    tone: "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300",
+  },
 };
 
 /**
@@ -141,6 +146,7 @@ const FILTERS: { label: string; types: NotificationType[] | null }[] = [
       NotificationType.PRICE_ALERT,
       NotificationType.RFQ,
       NotificationType.LAND_TAX,
+      NotificationType.AFTERCARE,
     ],
   },
   { label: "Offers", types: [NotificationType.PROMOTION, NotificationType.SYSTEM] },

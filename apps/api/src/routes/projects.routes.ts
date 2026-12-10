@@ -84,6 +84,14 @@ import {
   rereadLandDoc,
   updateLandDoc,
 } from "../controllers/landVault.controller";
+import {
+  addMaintenanceTask,
+  completeMaintenanceTask,
+  getAftercare,
+  makeWarrantyClaim,
+  removeMaintenanceTask,
+  resolveWarrantyClaim,
+} from "../controllers/aftercare.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
@@ -167,6 +175,13 @@ projectsRouter.delete("/:id/land-docs/:docId", removeLandDoc);
 projectsRouter.get("/:id/handover", getHandover);
 projectsRouter.put("/:id/handover", saveHandover);
 projectsRouter.post("/:id/handover/accept", acceptHandover);
+// Aftercare once the handover is accepted (owner only; checked in the handler).
+projectsRouter.get("/:id/aftercare", getAftercare);
+projectsRouter.post("/:id/aftercare/tasks", addMaintenanceTask);
+projectsRouter.post("/:id/aftercare/tasks/:taskId/done", completeMaintenanceTask);
+projectsRouter.delete("/:id/aftercare/tasks/:taskId", removeMaintenanceTask);
+projectsRouter.post("/:id/aftercare/claims", makeWarrantyClaim);
+projectsRouter.post("/:id/aftercare/claims/:claimId/resolve", resolveWarrantyClaim);
 projectsRouter.post("/:id/ecps/advance", advanceEcpsApplication);
 
 // 2D floor plans — one per level (participants view, architect edits).

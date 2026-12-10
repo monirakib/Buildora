@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   TrendingUp,
   Wallet,
+  Wrench,
 } from "lucide-react";
 import { NotificationType, UserRole, type DashboardSummary } from "@buildora/shared";
 import { useSession } from "@/store/useSession";
@@ -82,6 +83,7 @@ const activityIcon: Record<NotificationType, React.ComponentType<{ className?: s
   [NotificationType.PRICE_ALERT]: TrendingUp,
   [NotificationType.RFQ]: Receipt,
   [NotificationType.LAND_TAX]: Landmark,
+  [NotificationType.AFTERCARE]: Wrench,
 };
 
 /** The quiet links at the foot of the page, per role. */

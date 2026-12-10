@@ -5,6 +5,7 @@ import {
   LandDocKind,
   LandReadStatus,
   NotificationType,
+  addDays,
   landTaxState,
   taxPeriodEnd,
   toAsciiDigits,
@@ -170,12 +171,6 @@ export async function readLandDocument(id: Types.ObjectId, fileUrl: string): Pro
     if (withFields.matchedCount === 1) return;
   }
   await LandDocument.updateOne({ _id: id, fileUrl }, { $set: status });
-}
-
-/** Adds days to a YYYY-MM-DD date. */
-function addDays(day: string, days: number): string {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
 }
 
 /**

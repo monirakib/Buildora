@@ -51,6 +51,7 @@ import { BuildSection } from "@/components/project/BuildSection";
 import { ChangeOrderSection } from "@/components/project/ChangeOrderSection";
 import { DisputeSection } from "@/components/project/DisputeSection";
 import { HandoverSection } from "@/components/project/HandoverSection";
+import { AftercareSection } from "@/components/project/AftercareSection";
 import { AttendanceSection } from "@/components/project/AttendanceSection";
 import { EstimateSection } from "@/components/project/EstimateSection";
 import { ShareSection } from "@/components/project/ShareSection";
@@ -669,6 +670,11 @@ export default function ProjectDetailPage() {
                       isOwner={isOwner}
                       onChanged={load}
                     />
+                    {/* Keyed on status: accepting the handover completes the project,
+                        which remounts this so aftercare appears straight away. */}
+                    {isOwner && (
+                      <AftercareSection key={project.status} projectId={project.id} token={token} />
+                    )}
                     <DocumentsSection
                       projectId={project.id}
                       token={token}

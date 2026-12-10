@@ -35,6 +35,13 @@ export interface HandoverDoc {
   warranties: WarrantyEntryDoc[];
   acceptedByOwner: boolean;
   acceptedAt?: Date;
+  /**
+   * Warranties already reminded about, as "<index>:<expiresAt>", so the daily
+   * job reminds once per warranty.
+   */
+  warrantyReminders: string[];
+  /** When the default maintenance checklist was added, so it is added once. */
+  maintenanceSeededAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -67,6 +74,8 @@ const handoverSchema = new Schema<HandoverDoc>(
     warranties: { type: [warrantySchema], default: [] },
     acceptedByOwner: { type: Boolean, default: false },
     acceptedAt: { type: Date },
+    warrantyReminders: { type: [String], default: [] },
+    maintenanceSeededAt: { type: Date },
   },
   { timestamps: true }
 );

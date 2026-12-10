@@ -43,6 +43,7 @@ import { Inquiry } from "./Inquiry";
 import { InspectionTemplate } from "./InspectionTemplate";
 import { KeyRotationRun } from "./KeyRotationRun";
 import { LandDocument } from "./LandDocument";
+import { MaintenanceTask } from "./MaintenanceTask";
 import { MarketOrder } from "./MarketOrder";
 import { MarketPrice } from "./MarketPrice";
 import { Meeting } from "./Meeting";
@@ -76,6 +77,7 @@ import { StudioVersion } from "./StudioVersion";
 import { Tender } from "./Tender";
 import { User } from "./User";
 import { VerificationRequest } from "./VerificationRequest";
+import { WarrantyClaim } from "./WarrantyClaim";
 
 /**
  * The scripts only ever read `.modelName` / `.collection` and call
@@ -109,6 +111,7 @@ export const allModels = [
   InspectionTemplate,
   KeyRotationRun,
   LandDocument,
+  MaintenanceTask,
   MarketOrder,
   MarketPrice,
   Meeting,
@@ -142,4 +145,5 @@ export const allModels = [
   Tender,
   User,
   VerificationRequest,
+  WarrantyClaim,
 ];
