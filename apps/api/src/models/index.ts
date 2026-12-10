@@ -56,6 +56,7 @@ import { Project } from "./Project";
 import { ProjectDocument } from "./ProjectDocument";
 import { Proposal } from "./Proposal";
 import { PriceRefreshRun } from "./PriceRefreshRun";
+import { PriceWatch } from "./PriceWatch";
 import { PushSubscription } from "./PushSubscription";
 import { RateComposition } from "./RateComposition";
 import { Review } from "./Review";
@@ -116,6 +117,7 @@ export const allModels = [
   ProjectDocument,
   Proposal,
   PriceRefreshRun,
+  PriceWatch,
   PushSubscription,
   RateComposition,
   Review,

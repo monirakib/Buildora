@@ -166,16 +166,23 @@ export default function MarketplacePage() {
             title="Materials, straight from the source"
             description="Cement, steel, bricks, and everything else, listed by suppliers and contractors and delivered to your site."
             actions={
-              isSeller ? (
-                <Link href="/marketplace/sell" className="btn-primary px-6 py-2.5 text-sm">
-                  Manage my listings
-                  <ArrowRight className="btn-arrow h-4 w-4" />
-                </Link>
-              ) : isLandOwner ? (
-                <Link href="/marketplace/orders" className="btn-secondary px-5 py-2.5 text-sm">
-                  Your orders
-                </Link>
-              ) : undefined
+              <>
+                {mounted && user && (
+                  <Link href="/marketplace/prices" className="btn-secondary px-5 py-2.5 text-sm">
+                    Price watch
+                  </Link>
+                )}
+                {isSeller ? (
+                  <Link href="/marketplace/sell" className="btn-primary px-6 py-2.5 text-sm">
+                    Manage my listings
+                    <ArrowRight className="btn-arrow h-4 w-4" />
+                  </Link>
+                ) : isLandOwner ? (
+                  <Link href="/marketplace/orders" className="btn-secondary px-5 py-2.5 text-sm">
+                    Your orders
+                  </Link>
+                ) : null}
+              </>
             }
           />
 

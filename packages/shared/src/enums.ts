@@ -520,6 +520,8 @@ export enum NotificationType {
   PROMOTION = "PROMOTION",
   /** A platform-wide notice sent by an admin (maintenance, policy, …). */
   SYSTEM = "SYSTEM",
+  /** A material you watch moved by more than the share you chose. */
+  PRICE_ALERT = "PRICE_ALERT",
 }
 
 /**

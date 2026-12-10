@@ -14,6 +14,13 @@ import {
   updatePriceItem,
 } from "../controllers/priceSheet.controller";
 import { requireAuth } from "../middleware/auth";
+import {
+  createPriceWatch,
+  deletePriceWatch,
+  listPriceWatches,
+  listWatchablePrices,
+  updatePriceWatch,
+} from "../controllers/priceWatch.controller";
 import { requireRole } from "../middleware/roles";
 import { PriceRefreshRun, type PriceRefreshRunDoc } from "../models/PriceRefreshRun";
 import { recalculateAllEstimates } from "../services/estimateLadder";
@@ -187,6 +194,15 @@ pricingRouter.get(
     });
   }
 );
+
+/* --------------------------------------------------------- price watch --- */
+
+// Any signed-in user: the sheet's current prices, and their own watches.
+pricingRouter.get("/items", requireAuth, listWatchablePrices);
+pricingRouter.get("/watches", requireAuth, listPriceWatches);
+pricingRouter.post("/watches", requireAuth, createPriceWatch);
+pricingRouter.patch("/watches/:id", requireAuth, updatePriceWatch);
+pricingRouter.delete("/watches/:id", requireAuth, deletePriceWatch);
 
 /* ------------------------------------------------- the weekly price sheet --- */
 

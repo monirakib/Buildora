@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { UserRole } from "@buildora/shared";
 import { estimateDelivery } from "../controllers/delivery.controller";
+import { compareDelivered } from "../controllers/priceWatch.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
@@ -37,6 +38,8 @@ marketplaceRouter.get("/products", listProducts);
 marketplaceRouter.get("/products/mine", requireAuth, seller, listMyProducts);
 // Buyer-side: how far the stock has to travel to their plot, and how long.
 marketplaceRouter.get("/products/:id/delivery", requireAuth, estimateDelivery);
+// Every listing of a material, ranked by its cost delivered to one of my plots.
+marketplaceRouter.get("/compare", requireAuth, compareDelivered);
 marketplaceRouter.post("/products", requireAuth, seller, requireVerified, createProduct);
 marketplaceRouter.patch("/products/:id", requireAuth, seller, requireVerified, updateProduct);
 marketplaceRouter.delete("/products/:id", requireAuth, seller, requireVerified, deleteProduct);

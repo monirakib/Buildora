@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Trash2,
+  TrendingUp,
   Wallet,
   X,
 } from "lucide-react";
@@ -99,6 +100,10 @@ const TYPE_STYLES: Record<
   [NotificationType.SYSTEM]: {
     icon: Info,
     tone: "bg-stone-200 text-stone-700 dark:bg-white/10 dark:text-stone-300",
+  },
+  [NotificationType.PRICE_ALERT]: {
+    icon: TrendingUp,
+    tone: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
   },
 };
 

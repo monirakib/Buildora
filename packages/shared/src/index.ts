@@ -13,6 +13,7 @@ export * from "./nid";
 export * from "./payments";
 export * from "./permitChecklists";
 export * from "./pricing";
+export * from "./priceWatch";
 export * from "./resolution";
 export * from "./rulebook";
 export * from "./schedule";

@@ -7,6 +7,7 @@ import { MarketPrice } from "../models/MarketPrice";
 import { PriceRefreshRun } from "../models/PriceRefreshRun";
 import { recalculateAllEstimates } from "../services/estimateLadder";
 import { embedPending } from "../services/priceRefresh";
+import { pricesChanged } from "../services/priceWatch";
 import {
   applyPriceSheet,
   currentSheet,
@@ -157,6 +158,7 @@ export async function importPriceSheet(req: Request, res: Response) {
     estimatesUpdated: updated,
   };
 
+  pricesChanged();
   return res.status(200).json({ data: { report } });
 }
 
@@ -231,6 +233,7 @@ export async function addPriceItem(req: Request, res: Response) {
     effectiveFrom,
   });
 
+  pricesChanged();
   return res.status(201).json({ data: { priceId: String(created._id) } });
 }
 
@@ -288,6 +291,7 @@ export async function updatePriceItem(req: Request, res: Response) {
     effectiveFrom,
   });
 
+  pricesChanged();
   return res.status(201).json({ data: { priceId: String(created._id) } });
 }
 
@@ -344,6 +348,7 @@ export async function approvePendingPrice(req: Request, res: Response) {
   row.approved = true;
   await row.save();
 
+  pricesChanged();
   return res.status(200).json({ data: { ok: true } });
 }
 
