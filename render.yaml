@@ -1,10 +1,11 @@
 # Render blueprint for the Buildora API.
 #
-# Only the API lives here. The Next.js app is deployed separately on Vercel —
-# see apps/web/vercel.json and the deployment section of the README — because
-# splitting them lets each side use the platform that hosts it best, and keeps
-# the WebSocket-bearing Express server off a serverless runtime that would drop
-# the Socket.IO connection between requests.
+# Only the API lives here. The Next.js app is a second Render service
+# (buildora-web) whose settings are kept in the Render dashboard, not in this
+# file — see the deployment section of the README for its commands. They are
+# separate services so the WebSocket-bearing Express server stays a long-running
+# process and doesn't share a runtime that would drop the Socket.IO connection
+# between requests.
 #
 # To use: Render dashboard → New → Blueprint → point it at this repo. Every
 # secret below is marked `sync: false`, so Render prompts for it rather than
@@ -51,7 +52,7 @@ services:
         sync: false
 
       # --- Where the two halves of the app find each other. ---
-      # CORS_ORIGIN must be the Vercel origin exactly; WEB_BASE_URL is what
+      # CORS_ORIGIN must be the web app's origin exactly; WEB_BASE_URL is what
       # every link in every email is built from, so a stale value breaks them
       # silently rather than loudly.
       - key: CORS_ORIGIN
