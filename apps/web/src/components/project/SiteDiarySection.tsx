@@ -368,6 +368,7 @@ export function SiteDiarySection({
                   </div>
                   <p className="mt-1 text-xs text-stone-600 dark:text-slate-400">
                     {day.description} · {day.rainfallMm} mm
+                    {day.rainChancePct !== undefined && ` · ${day.rainChancePct}% chance`}
                   </p>
                   {day.advisory && (
                     <p className="mt-2 rounded-lg bg-rose-100 px-2 py-1 text-[11px] leading-tight font-semibold text-rose-800 dark:bg-rose-400/15 dark:text-rose-300">

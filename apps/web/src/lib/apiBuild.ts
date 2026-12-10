@@ -3,6 +3,7 @@ import type {
   InspectionTemplate,
   InspectionVerdict,
   Milestone,
+  ScheduleOutlook,
 } from "@buildora/shared";
 import { request } from "./api";
 
@@ -146,4 +147,19 @@ export async function updateMilestone(
     { method: "PATCH", headers: authed(token), body: JSON.stringify(body) }
   );
   return res.data.milestones;
+}
+
+/**
+ * GET /api/build/:id/outlook — the timeline, the projected handover date and
+ * the stages due on a wet day.
+ */
+export async function getScheduleOutlook(
+  token: string,
+  contractId: string
+): Promise<ScheduleOutlook> {
+  const res = await request<{ data: { outlook: ScheduleOutlook } }>(
+    `/api/build/${contractId}/outlook`,
+    { headers: authed(token) }
+  );
+  return res.data.outlook;
 }

@@ -25,6 +25,7 @@ import {
   releaseMilestone,
 } from "@/lib/apiBuild";
 import { ClaimForm, PhotoCheckPanel } from "@/components/project/ClaimPhotos";
+import { ScheduleOutlookPanel } from "@/components/project/ScheduleOutlook";
 import { imageAt } from "@/lib/imageUrl";
 import { surfaceClass } from "@/components/ui/surface";
 import { LoadError } from "@/components/ui/LoadError";
@@ -201,6 +202,15 @@ export function BuildSection({
             Appoint one before funding the first milestone.
           </p>
         )}
+
+        <ScheduleOutlookPanel
+          token={token}
+          contractId={contract.id}
+          milestones={milestones}
+          timelineWeeks={contract.timelineWeeks}
+          canPlan={isClient}
+          onChanged={() => void load()}
+        />
 
         {/* The schedule ---------------------------------------------------- */}
         <ul className="mt-5 space-y-3">

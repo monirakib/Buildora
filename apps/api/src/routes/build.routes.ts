@@ -15,6 +15,7 @@ import {
   proposeChangeOrder,
   withdrawChangeOrder,
 } from "../controllers/changeorders.controller";
+import { getScheduleOutlook } from "../controllers/outlook.controller";
 import { aiInlineLimit } from "../middleware/aiRateLimit";
 import { requireAuth } from "../middleware/auth";
 import { requireVerified } from "../middleware/verified";
@@ -26,6 +27,9 @@ buildRouter.use(requireAuth);
 // Literal paths before `/:id/...` so neither is mistaken for a contract id.
 buildRouter.get("/mine", listMyBuildContracts);
 buildRouter.get("/inspection-templates", listInspectionTemplates);
+
+// The timeline, projected handover and rain warnings. Read-only.
+buildRouter.get("/:id/outlook", getScheduleOutlook);
 
 // One milestone's journey: funded by the owner, claimed by the contractor,
 // inspected by the engineer, released by the owner. Every step of that chain

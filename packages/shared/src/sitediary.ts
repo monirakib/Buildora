@@ -135,6 +135,8 @@ export interface WeatherForecastDay {
   windMaxKph: number;
   weatherCode: number;
   description: string;
+  /** The highest chance of rain during the day, 0-100, when the forecast has it. */
+  rainChancePct?: number;
   /** Set when the rainfall is enough to change what the site should do. */
   advisory?: string;
 }
