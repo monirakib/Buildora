@@ -15,6 +15,7 @@
     "rotate:keys": "tsx src/scripts/rotate-keys.ts",
     "seed:permits": "tsx src/scripts/seed-permits.ts",
     "seed:build": "tsx src/scripts/seed-build.ts",
+    "cleanup:test-accounts": "tsx src/scripts/remove-test-accounts.ts",
     "seed:prices": "tsx src/scripts/seed-market-prices.ts",
     "seed:demo": "tsx src/scripts/seed-demo.ts",
     "check:embeddings": "tsx src/scripts/check-embeddings.ts",
