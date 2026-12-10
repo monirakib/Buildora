@@ -16,6 +16,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    /* Downloads the MongoDB program once, before the test files race to. */
+    globalSetup: ["./src/test/globalSetup.ts"],
     /* Each file gets a clean module registry, so a service that memoises
        something at module scope can't leak it into the next file. */
     isolate: true,
