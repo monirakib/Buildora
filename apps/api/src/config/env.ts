@@ -204,6 +204,15 @@ const envSchema = z.object({
     .string()
     .default("true")
     .transform((v) => v !== "false"),
+  // The daily reminders (land tax, warranties): see services/reminders.ts.
+  // REMINDER_SECRET unlocks POST /api/reminders/run for an external scheduler;
+  // unset, that endpoint refuses everyone. REMINDER_CRON=false stops the
+  // in-process daily timer.
+  REMINDER_SECRET: z.string().optional(),
+  REMINDER_CRON: z
+    .string()
+    .default("true")
+    .transform((v) => v !== "false"),
   // Supervisor account created by `pnpm seed:admin` (see scripts/seed-admin.ts).
   ADMIN_NAME: z.string().default("Platform Supervisor"),
   ADMIN_USERNAME: z.string().default("supervisor"),

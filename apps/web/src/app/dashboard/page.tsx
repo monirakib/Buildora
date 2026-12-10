@@ -13,6 +13,7 @@ import {
   HardHat,
   Inbox,
   Info,
+  Landmark,
   Megaphone,
   MessageSquare,
   PhoneMissed,
@@ -80,6 +81,7 @@ const activityIcon: Record<NotificationType, React.ComponentType<{ className?: s
   [NotificationType.SYSTEM]: Info,
   [NotificationType.PRICE_ALERT]: TrendingUp,
   [NotificationType.RFQ]: Receipt,
+  [NotificationType.LAND_TAX]: Landmark,
 };
 
 /** The quiet links at the foot of the page, per role. */

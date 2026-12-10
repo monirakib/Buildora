@@ -40,6 +40,7 @@ import { ProposalsSection } from "@/components/project/ProposalsSection";
 import { ContractSection } from "@/components/project/ContractSection";
 import { EcpsSection } from "@/components/project/EcpsSection";
 import { PermitApplicationsSection } from "@/components/project/PermitApplicationsSection";
+import { LandVaultSection } from "@/components/project/LandVaultSection";
 import { StructuralSection } from "@/components/project/StructuralSection";
 import { DesignMaterialsSection } from "@/components/project/DesignMaterialsSection";
 import { DesignStudioCard } from "@/components/project/DesignStudioCard";
@@ -584,6 +585,8 @@ export default function ProjectDetailPage() {
 
                 {tab === "rajuk" && (
                   <div className="flex flex-col gap-8">
+                    {/* The vault decides for itself who may see it (owner, architect, engineer). */}
+                    <LandVaultSection projectId={project.id} token={token} />
                     <PermitApplicationsSection
                       project={project}
                       token={token}

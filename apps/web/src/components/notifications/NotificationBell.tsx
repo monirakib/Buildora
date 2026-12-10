@@ -11,8 +11,9 @@ import {
   FileText,
   Gavel,
   HardHat,
-  Info,
   Inbox,
+  Info,
+  Landmark,
   Megaphone,
   MessageSquare,
   PhoneMissed,
@@ -110,6 +111,10 @@ const TYPE_STYLES: Record<
     icon: Receipt,
     tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
   },
+  [NotificationType.LAND_TAX]: {
+    icon: Landmark,
+    tone: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+  },
 };
 
 /**
@@ -133,6 +138,9 @@ const FILTERS: { label: string; types: NotificationType[] | null }[] = [
       NotificationType.TENDER,
       NotificationType.BID,
       NotificationType.MILESTONE,
+      NotificationType.PRICE_ALERT,
+      NotificationType.RFQ,
+      NotificationType.LAND_TAX,
     ],
   },
   { label: "Offers", types: [NotificationType.PROMOTION, NotificationType.SYSTEM] },

@@ -77,6 +77,13 @@ import {
   revokeCertificate,
   sendCertificate,
 } from "../controllers/certificate.controller";
+import {
+  addLandDoc,
+  listLandDocs,
+  removeLandDoc,
+  rereadLandDoc,
+  updateLandDoc,
+} from "../controllers/landVault.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
@@ -150,6 +157,13 @@ projectsRouter.get("/:id/certificates", listCertificates);
 projectsRouter.post("/:id/certificates", issueCertificate);
 projectsRouter.post("/:id/certificates/:certId/revoke", revokeCertificate);
 projectsRouter.post("/:id/certificates/:certId/send", sendCertificate);
+// The land document vault. Adding a paper and reading it again both send it
+// to Gemini, so both count against the AI budget.
+projectsRouter.get("/:id/land-docs", listLandDocs);
+projectsRouter.post("/:id/land-docs", aiDailyBudget, addLandDoc);
+projectsRouter.patch("/:id/land-docs/:docId", updateLandDoc);
+projectsRouter.post("/:id/land-docs/:docId/read", aiInlineLimit, aiDailyBudget, rereadLandDoc);
+projectsRouter.delete("/:id/land-docs/:docId", removeLandDoc);
 projectsRouter.get("/:id/handover", getHandover);
 projectsRouter.put("/:id/handover", saveHandover);
 projectsRouter.post("/:id/handover/accept", acceptHandover);

@@ -12,6 +12,8 @@ const IMAGE_TIMEOUT_MS = 15_000;
 const GEMINI_TIMEOUT_MS = 45_000;
 /** A downscaled site photo is a few hundred KB; anything bigger is refused. */
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** Scanned papers are uploaded up to 10 MB (see uploads.controller). */
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 export function isGeminiConfigured(): boolean {
   return Boolean(env.GEMINI_API_KEY);
@@ -26,6 +28,8 @@ export function smallerImageUrl(url: string): string {
   try {
     const parsed = new URL(url);
     if (parsed.hostname !== "res.cloudinary.com") return url;
+    // Resizing applies to pictures; a PDF is sent as it is.
+    if (parsed.pathname.toLowerCase().endsWith(".pdf")) return url;
     parsed.pathname = parsed.pathname.replace("/image/upload/", "/image/upload/w_1280,c_limit/");
     return parsed.toString();
   } catch {
@@ -33,18 +37,29 @@ export function smallerImageUrl(url: string): string {
   }
 }
 
-/** Downloads one image and returns it the way Gemini wants it: base64 inline. */
-async function downloadImage(url: string) {
+/**
+ * Downloads one image (or, when `allowPdf` is set, a PDF scan) and returns it
+ * the way Gemini wants it: base64 inline. Gemini reads PDFs page by page the
+ * same way it reads photos.
+ */
+async function downloadImage(url: string, allowPdf = false) {
   const res = await fetch(smallerImageUrl(url), { signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`Couldn't fetch a photo (${res.status})`);
+  if (!res.ok) throw new Error(`Couldn't fetch the file (${res.status})`);
 
-  const type = res.headers.get("content-type") ?? "image/jpeg";
-  if (!type.startsWith("image/")) throw new Error("One of the uploads isn't an image");
+  const type = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0]!;
+  const isPdf = type === "application/pdf";
+  if (!type.startsWith("image/") && !(allowPdf && isPdf)) {
+    throw new Error(
+      allowPdf ? "One of the uploads isn't an image or PDF" : "One of the uploads isn't an image"
+    );
+  }
 
   const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.byteLength > MAX_IMAGE_BYTES) throw new Error("A photo is too large to read");
+  if (buffer.byteLength > (isPdf ? MAX_PDF_BYTES : MAX_IMAGE_BYTES)) {
+    throw new Error("A file is too large to read");
+  }
 
-  return { mime_type: type.split(";")[0]!, data: buffer.toString("base64") };
+  return { mime_type: type, data: buffer.toString("base64") };
 }
 
 /**
@@ -56,11 +71,12 @@ async function downloadImage(url: string) {
  */
 export async function askGeminiWithImages<T>(
   prompt: string,
-  imageUrls: string[]
+  imageUrls: string[],
+  options: { allowPdf?: boolean } = {}
 ): Promise<T | undefined> {
   if (!env.GEMINI_API_KEY) throw new Error("The photo reader isn't configured (GEMINI_API_KEY)");
 
-  const images = await Promise.all(imageUrls.map(downloadImage));
+  const images = await Promise.all(imageUrls.map((url) => downloadImage(url, options.allowPdf)));
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:generateContent`,

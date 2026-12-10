@@ -4,6 +4,7 @@ import { env } from "./config/env";
 import { connectDb } from "./db/mongoose";
 import { attachSignaling } from "./realtime/signaling";
 import { startPriceCron } from "./services/priceCron";
+import { startReminderCron } from "./services/reminders";
 
 // A promise that fails with nobody waiting on it would otherwise end the whole
 // process (Node's default since version 15), taking every signed-in user's
@@ -21,6 +22,8 @@ async function main() {
   // where the instance sleeps and timers die with it — see services/priceCron
   // for the two triggers that actually guarantee freshness.
   startPriceCron();
+  // Daily land tax and warranty reminders, same caveat (services/reminders).
+  startReminderCron();
 
   // Wrap Express in a raw HTTP server so Socket.IO (voice-call signaling) can
   // share the same port and CORS as the REST API.

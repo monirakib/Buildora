@@ -524,6 +524,8 @@ export enum NotificationType {
   PRICE_ALERT = "PRICE_ALERT",
   /** A request for quotes reached you, a quote came in, or one was accepted. */
   RFQ = "RFQ",
+  /** The land tax receipt in the vault is about to stop being current, or has. */
+  LAND_TAX = "LAND_TAX",
 }
 
 /** A buyer's request for quotes on a list of materials. */
@@ -772,4 +774,32 @@ export enum CostComponentKind {
   LABOUR = "LABOUR",
   /** Plant, formwork, overhead — moves with neither materials nor wages. */
   FIXED = "FIXED",
+}
+
+/** A land paper kept in a project's vault, matched to the RAJUK checklist. */
+export enum LandDocKind {
+  /** Deed of ownership (dolil). */
+  DEED = "DEED",
+  /** Record of rights (CS/SA/RS/BS or city jorip). */
+  KHATIAN = "KHATIAN",
+  /** Mutation (namjari) certificate: the khatian moved into the owner's name. */
+  MUTATION = "MUTATION",
+  /** Land development tax (bhumi kor) receipt. */
+  TAX_RECEIPT = "TAX_RECEIPT",
+  /** Mouza map showing where the plot sits. */
+  MOUZA_MAP = "MOUZA_MAP",
+  /** Non-encumbrance certificate: no mortgage or claim on the plot. */
+  NON_ENCUMBRANCE = "NON_ENCUMBRANCE",
+}
+
+/** Where the AI reading of a land paper has got to. */
+export enum LandReadStatus {
+  /** No reader configured: the owner types the details. */
+  NOT_READ = "NOT_READ",
+  READING = "READING",
+  READ = "READ",
+  /** Read, but the paper was illegible or not a land document. */
+  UNREADABLE = "UNREADABLE",
+  /** The reader couldn't be reached; it can be tried again. */
+  FAILED = "FAILED",
 }

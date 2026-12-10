@@ -42,6 +42,7 @@ import { Handover } from "./Handover";
 import { Inquiry } from "./Inquiry";
 import { InspectionTemplate } from "./InspectionTemplate";
 import { KeyRotationRun } from "./KeyRotationRun";
+import { LandDocument } from "./LandDocument";
 import { MarketOrder } from "./MarketOrder";
 import { MarketPrice } from "./MarketPrice";
 import { Meeting } from "./Meeting";
@@ -107,6 +108,7 @@ export const allModels = [
   Inquiry,
   InspectionTemplate,
   KeyRotationRun,
+  LandDocument,
   MarketOrder,
   MarketPrice,
   Meeting,
