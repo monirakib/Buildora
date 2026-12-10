@@ -11,6 +11,8 @@ import { useNotifications } from "@/store/useNotifications";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { CartButton } from "@/components/market/CartButton";
 import { ThemeToggle } from "./ThemeToggle";
+import { LanguageToggle } from "./LanguageToggle";
+import { useT } from "@/lib/i18n/useT";
 import { avatarAt } from "@/lib/imageUrl";
 
 /**
@@ -23,83 +25,97 @@ function onAnchorClick(e: React.MouseEvent<HTMLAnchorElement>) {
   smoothScrollToId(e.currentTarget.hash.slice(1));
 }
 
-const links = [
-  { href: "/#features", label: "Platform" },
-  { href: "/#how-it-works", label: "How it works" },
-  { href: "/#vision", label: "Why Buildora" },
-];
+type T = ReturnType<typeof useT>["t"];
+
+/** The landing-page sections, for the drawer's "About Buildora" group. */
+function aboutLinks(t: T) {
+  return [
+    { href: "/#features", label: t("nav.platform") },
+    { href: "/#how-it-works", label: t("nav.howItWorks") },
+    { href: "/#vision", label: t("nav.whyBuildora") },
+  ];
+}
+
+interface MenuGroup {
+  label: string;
+  links: { href: string; label: string; desc: string }[];
+  featured: { title: string; body: string; href: string; cta: string };
+}
 
 /**
  * Desktop mega-menu groups (Turner/McCarthy-style): each primary item opens a
  * panel of described links plus a featured CTA card. Anchor hrefs ("/#…") get
- * the swoop-scroll treatment; the rest are normal page links.
+ * the swoop-scroll treatment; the rest are normal page links. Built per
+ * render so the words follow the chosen language.
  */
-const megaMenu = [
-  {
-    label: "Platform",
-    links: [
-      { href: "/#features", label: "Features", desc: "Escrow, permits, bidding, site diary" },
-      { href: "/#how-it-works", label: "How it works", desc: "Four steps from plot to keys" },
-      { href: "/#vision", label: "Why Buildora", desc: "Verified, protected, tracked" },
-    ],
-    featured: {
-      title: "Ready to build?",
-      body: "Post a brief and meet verified professionals.",
-      href: "/auth",
-      cta: "Start your project",
-    },
-  },
-  {
-    label: "Land owners",
-    links: [
-      {
-        href: "/projects/new",
-        label: "Post a project brief",
-        desc: "Land, budget and floors in minutes",
+function buildMegaMenu(t: T): MenuGroup[] {
+  return [
+    {
+      label: t("nav.platform"),
+      links: [
+        { href: "/#features", label: t("nav.features"), desc: t("nav.featuresDesc") },
+        { href: "/#how-it-works", label: t("nav.howItWorks"), desc: t("nav.howItWorksDesc") },
+        { href: "/#vision", label: t("nav.whyBuildora"), desc: t("nav.whyBuildoraDesc") },
+      ],
+      featured: {
+        title: t("nav.readyTitle"),
+        body: t("nav.readyBody"),
+        href: "/auth",
+        cta: t("nav.readyCta"),
       },
-      { href: "/architects", label: "Find architects", desc: "Browse verified portfolios" },
-      { href: "/engineers", label: "Find engineers", desc: "Browse verified structural engineers" },
-      { href: "/contractors", label: "Find contractors", desc: "Browse verified contractors" },
-      { href: "/marketplace", label: "Marketplace", desc: "Order materials straight to your site" },
-      { href: "/permits", label: "Permit tools", desc: "DAP zone checks & RAJUK fees" },
-      { href: "/dashboard", label: "Your dashboard", desc: "Projects, messages, requests" },
-    ],
-    featured: {
-      title: "Your plot, your rules",
-      body: "Stay in control from design to handover.",
-      href: "/auth",
-      cta: "Create an account",
     },
-  },
-  {
-    label: "Professionals",
-    links: [
-      {
+    {
+      label: t("nav.landOwners"),
+      links: [
+        { href: "/projects/new", label: t("nav.postBrief"), desc: t("nav.postBriefDesc") },
+        { href: "/architects", label: t("nav.findArchitects"), desc: t("nav.findArchitectsDesc") },
+        { href: "/engineers", label: t("nav.findEngineers"), desc: t("nav.findEngineersDesc") },
+        {
+          href: "/contractors",
+          label: t("nav.findContractors"),
+          desc: t("nav.findContractorsDesc"),
+        },
+        { href: "/marketplace", label: t("nav.marketplace"), desc: t("nav.marketplaceDesc") },
+        { href: "/permits", label: t("nav.permitTools"), desc: t("nav.permitToolsDesc") },
+        { href: "/dashboard", label: t("nav.yourDashboard"), desc: t("nav.yourDashboardDesc") },
+      ],
+      featured: {
+        title: t("nav.ownerTitle"),
+        body: t("nav.ownerBody"),
+        href: "/auth",
+        cta: t("nav.createAccount"),
+      },
+    },
+    {
+      label: t("nav.professionals"),
+      links: [
+        {
+          href: "/auth?role=professional",
+          label: t("nav.joinBuildora"),
+          desc: t("nav.joinBuildoraDesc"),
+        },
+        {
+          href: "/profile/professional",
+          label: t("nav.getVerified"),
+          desc: t("nav.getVerifiedDesc"),
+        },
+        { href: "/briefs", label: t("nav.openBriefs"), desc: t("nav.openBriefsDesc") },
+        {
+          href: "/marketplace/sell",
+          label: t("nav.sellMaterials"),
+          desc: t("nav.sellMaterialsDesc"),
+        },
+        { href: "/inquiries", label: t("nav.requests"), desc: t("nav.requestsDesc") },
+      ],
+      featured: {
+        title: t("nav.proTitle"),
+        body: t("nav.proBody"),
         href: "/auth?role=professional",
-        label: "Join Buildora",
-        desc: "Architects, engineers, contractors, suppliers",
+        cta: t("nav.getVerified"),
       },
-      {
-        href: "/profile/professional",
-        label: "Get verified",
-        desc: "Earn the Platform Verified badge",
-      },
-      { href: "/briefs", label: "Open briefs", desc: "Find your next client" },
-      {
-        href: "/marketplace/sell",
-        label: "Sell materials",
-        desc: "List products on the marketplace",
-      },
-      { href: "/inquiries", label: "Requests", desc: "Inquiries and replies in one place" },
-    ],
-    featured: {
-      title: "Grow your practice",
-      body: "Serious clients. Escrow-protected fees.",
-      href: "/auth?role=professional",
-      cta: "Get verified",
     },
-  },
-];
+  ];
+}
 
 /**
  * Drops focus after a click inside the menu.
@@ -121,7 +137,7 @@ function blurOnClick(e: React.MouseEvent<HTMLElement>) {
  *  never focuses the button, so it can't pin the panel open via
  *  `group-focus-within`. Tabbing to it still focuses it as normal, which is
  *  how keyboard users open the panel — so this costs nothing in access. */
-function MegaMenuItem({ group }: { group: (typeof megaMenu)[number] }) {
+function MegaMenuItem({ group }: { group: MenuGroup }) {
   return (
     <div className="group relative">
       <button
@@ -231,10 +247,6 @@ function isProfessionalRole(role: UserRole): boolean {
   );
 }
 
-function roleLabelOf(role: UserRole): string {
-  return role.replace(/_/g, " ").toLowerCase();
-}
-
 function Avatar({ user, className }: { user: SessionUser; className: string }) {
   const url = user.profile?.avatarUrl;
   return url ? (
@@ -261,13 +273,14 @@ function Avatar({ user, className }: { user: SessionUser; className: string }) {
  * quick links, and Log out.
  */
 function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
+  const { t } = useT();
   const firstName = user.name.split(" ")[0];
   return (
     <div className="group relative">
       <button
         type="button"
         aria-haspopup="true"
-        aria-label={`Account: ${user.name}`}
+        aria-label={t("nav.accountOf", { name: user.name })}
         className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 py-1 pl-1 pr-1.5 text-white backdrop-blur transition group-hover:border-white/40 group-hover:bg-white/20 group-focus-within:border-white/40 sm:pr-3"
       >
         <Avatar user={user} className="h-7 w-7 text-base" />
@@ -298,7 +311,7 @@ function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void 
               <p className="truncate text-sm font-extrabold text-white">{user.name}</p>
               <p className="truncate text-xs text-white/50">{user.email}</p>
               <p className="mt-0.5 text-[0.65rem] font-bold tracking-widest text-amber-400 uppercase">
-                {roleLabelOf(user.role)}
+                {t(`role.${user.role}`)}
               </p>
             </div>
           </div>
@@ -323,7 +336,7 @@ function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void 
                 <rect x="3" y="14" width="7" height="7" rx="1.5" />
                 <rect x="14" y="14" width="7" height="7" rx="1.5" />
               </svg>
-              Dashboard
+              {t("nav.dashboard")}
             </Link>
             {/* Only professionals have a profile of their own — credentials,
                 portfolio, verification. For everyone else "Profile" would just
@@ -346,7 +359,7 @@ function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void 
                   <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                   <circle cx="12" cy="7" r="4" />
                 </svg>
-                Profile
+                {t("nav.profile")}
               </Link>
             )}
             <Link
@@ -366,7 +379,7 @@ function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void 
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
               </svg>
-              Account information
+              {t("nav.accountInfo")}
             </Link>
           </div>
 
@@ -390,7 +403,7 @@ function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void 
                 <path d="M16 17l5-5-5-5" />
                 <path d="M21 12H9" />
               </svg>
-              Log out
+              {t("nav.logout")}
             </button>
           </div>
         </div>
@@ -400,6 +413,7 @@ function UserChip({ user, onLogout }: { user: SessionUser; onLogout: () => void 
 }
 
 export function Navbar({ showGetStarted = true }: { showGetStarted?: boolean }) {
+  const { t } = useT();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
   const clearSession = useSession((s) => s.clearSession);
@@ -449,7 +463,7 @@ export function Navbar({ showGetStarted = true }: { showGetStarted?: boolean }) 
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            aria-label="Open menu"
+            aria-label={t("nav.openMenu")}
             aria-expanded={menuOpen}
             className="grid h-9 w-9 place-items-center rounded-lg text-white/90 transition hover:bg-white/10 hover:text-white"
           >
@@ -488,12 +502,14 @@ export function Navbar({ showGetStarted = true }: { showGetStarted?: boolean }) 
         {/* Primary items with mega-menu panels — desktop only; the drawer
             covers mobile */}
         <div className="hidden items-center gap-1 lg:flex">
-          {megaMenu.map((group) => (
+          {buildMegaMenu(t).map((group) => (
             <MegaMenuItem key={group.label} group={group} />
           ))}
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* In the drawer instead on narrow phones, where the bar is full. */}
+          <LanguageToggle className="hidden sm:inline-flex" />
           <ThemeToggle />
           {/* Land owners buy, so only they carry a cart. */}
           {loggedIn && user?.role === UserRole.LAND_OWNER && <CartButton />}
@@ -508,7 +524,7 @@ export function Navbar({ showGetStarted = true }: { showGetStarted?: boolean }) 
                 onClick={onAnchorClick}
                 className="hidden rounded-full btn-primary px-5 py-2 text-sm sm:block"
               >
-                Get started
+                {t("nav.getStarted")}
               </a>
             )
           )}
@@ -542,6 +558,7 @@ function SideMenu({
   onLogout: () => void;
 }) {
   const pathname = usePathname();
+  const { t } = useT();
   const loggedIn = !!user;
   const role = user?.role ?? null;
   const isLandOwner = role === UserRole.LAND_OWNER;
@@ -564,41 +581,43 @@ function SideMenu({
   // for someone signed in they're the least useful thing in the menu, so they
   // go last (appended after everything else, below).
   const aboutSection = {
-    title: "About Buildora",
-    items: links.map((link) => ({ ...link, anchor: true })),
+    title: t("nav.about"),
+    items: aboutLinks(t).map((link) => ({ ...link, anchor: true })),
   };
 
   if (loggedIn) {
     sections.push({
-      title: "Your work",
+      title: t("nav.yourWork"),
       items: [
-        { href: "/dashboard", label: "Dashboard" },
-        ...(!isAdmin ? [{ href: "/projects", label: "Projects" }] : []),
-        ...(isProfessional ? [{ href: "/briefs", label: "Open briefs" }] : []),
+        { href: "/dashboard", label: t("nav.dashboard") },
+        ...(!isAdmin ? [{ href: "/projects", label: t("nav.projects") }] : []),
+        ...(isProfessional ? [{ href: "/briefs", label: t("nav.openBriefs") }] : []),
         // Only contractors bid — a supplier sells materials, they don't build.
-        ...(role === UserRole.CONTRACTOR ? [{ href: "/tenders", label: "Tenders to bid on" }] : []),
+        ...(role === UserRole.CONTRACTOR
+          ? [{ href: "/tenders", label: t("nav.tendersToBid") }]
+          : []),
         // The engineer's cross-project queue: what's waiting on their signature.
         ...(role === UserRole.STRUCTURAL_ENGINEER
-          ? [{ href: "/engineer", label: "Inspections & drawings" }]
+          ? [{ href: "/engineer", label: t("nav.inspections") }]
           : []),
-        ...(isLandOwner ? [{ href: "/architects", label: "Find an architect" }] : []),
-        ...(isLandOwner ? [{ href: "/engineers", label: "Find an engineer" }] : []),
-        ...(isLandOwner ? [{ href: "/contractors", label: "Find a contractor" }] : []),
-        ...(isSeller ? [{ href: "/marketplace/sell", label: "My listings" }] : []),
+        ...(isLandOwner ? [{ href: "/architects", label: t("nav.findAnArchitect") }] : []),
+        ...(isLandOwner ? [{ href: "/engineers", label: t("nav.findAnEngineer") }] : []),
+        ...(isLandOwner ? [{ href: "/contractors", label: t("nav.findAContractor") }] : []),
+        ...(isSeller ? [{ href: "/marketplace/sell", label: t("nav.myListings") }] : []),
         ...(isLandOwner || isSeller
-          ? [{ href: "/marketplace/orders", label: "Market orders" }]
+          ? [{ href: "/marketplace/orders", label: t("nav.marketOrders") }]
           : []),
       ],
     });
 
     sections.push({
-      title: "Conversations",
+      title: t("nav.conversations"),
       items: [
-        { href: "/messages", label: "Messages" },
+        { href: "/messages", label: t("nav.messages") },
         ...(!isAdmin
           ? [
-              { href: "/meetings", label: "Meetings" },
-              { href: "/inquiries", label: "Requests" },
+              { href: "/meetings", label: t("nav.meetings") },
+              { href: "/inquiries", label: t("nav.requests") },
             ]
           : []),
       ],
@@ -608,32 +627,32 @@ function SideMenu({
   // Public tools — these work signed out, which is why they sit outside the
   // logged-in block.
   sections.push({
-    title: "Tools",
+    title: t("nav.tools"),
     items: [
-      { href: "/marketplace", label: "Marketplace" },
-      { href: "/permits", label: "Permit tools" },
+      { href: "/marketplace", label: t("nav.marketplace") },
+      { href: "/permits", label: t("nav.permitTools") },
     ],
   });
 
   if (isAdmin) {
     sections.push({
-      title: "Administration",
+      title: t("nav.administration"),
       items: [
-        { href: "/admin", label: "Admin console" },
-        { href: "/supervisor", label: "Verification queue" },
-        { href: "/admin/permits", label: "Permit data" },
+        { href: "/admin", label: t("nav.adminConsole") },
+        { href: "/supervisor", label: t("nav.verificationQueue") },
+        { href: "/admin/permits", label: t("nav.permitData") },
       ],
     });
   }
 
   if (loggedIn) {
     sections.push({
-      title: "Account",
+      title: t("nav.account"),
       items: [
         ...(isProfessionalRole(user.role)
-          ? [{ href: "/profile/professional", label: "Profile" }]
+          ? [{ href: "/profile/professional", label: t("nav.profile") }]
           : []),
-        { href: "/account", label: "Account information" },
+        { href: "/account", label: t("nav.accountInfo") },
       ],
     });
     sections.push(aboutSection);
@@ -680,7 +699,7 @@ function SideMenu({
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="Menu"
+        aria-label={t("nav.menu")}
         className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[80vw] flex-col overflow-hidden border-r border-white/40 bg-white/30 p-5 shadow-2xl shadow-black/20 backdrop-blur-2xl backdrop-saturate-150 transition-transform duration-500 ease-drawer before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-40 before:bg-linear-to-b before:from-white/40 before:to-transparent before:content-[''] dark:border-white/15 dark:bg-white/10 dark:shadow-black/40 dark:before:from-white/15 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
@@ -689,10 +708,11 @@ function SideMenu({
           <span className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-white">
             Buildora
           </span>
+          <LanguageToggle tone="light" className="inline-flex sm:hidden" />
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close menu"
+            aria-label={t("nav.closeMenu")}
             className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 transition hover:bg-stone-100 hover:text-stone-900 dark:text-white/80 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <svg
@@ -820,7 +840,7 @@ function SideMenu({
                     {user.name}
                   </span>
                   <span className="block truncate text-xs text-stone-500 capitalize dark:text-white/50">
-                    {roleLabelOf(user.role)}
+                    {t(`role.${user.role}`)}
                   </span>
                 </span>
               </Link>
@@ -843,7 +863,7 @@ function SideMenu({
                   <path d="M16 17l5-5-5-5" />
                   <path d="M21 12H9" />
                 </svg>
-                Log out
+                {t("nav.logout")}
               </button>
             </>
           ) : (
@@ -865,7 +885,7 @@ function SideMenu({
                 >
                   <path d="M4 20V8.5L12 3l8 5.5V20" />
                 </svg>
-                Sign in / Sign up
+                {t("nav.signIn")}
               </Link>
             </div>
           )}

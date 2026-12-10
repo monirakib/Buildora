@@ -3,16 +3,7 @@ import type { PhaseKey } from "./phases";
 /** Every tab the hub can show. The four phase keys plus three cross-cutting ones. */
 export type TabKey = "overview" | PhaseKey | "diary" | "documents";
 
-/** Sidebar/tab wording, in journey order. */
-export const TAB_LABELS: Record<TabKey, string> = {
-  overview: "Overview",
-  architect: "Architect",
-  engineer: "Engineer",
-  rajuk: "RAJUK",
-  contractor: "Contractor",
-  diary: "Site diary",
-  documents: "Documents",
-};
+// The tab names are in the dictionary as `tab.<key>` (lib/i18n/messages.ts).
 
 /** Journey order — the order tabs are rendered in. */
 export const TAB_ORDER: TabKey[] = [

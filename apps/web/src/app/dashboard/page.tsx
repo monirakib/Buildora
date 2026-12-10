@@ -33,34 +33,50 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { surfaceClass } from "@/components/ui/surface";
-import {
-  formatDate,
-  projectStatusLabels,
-  projectStatusStyles,
-} from "@/components/app/projectStatus";
-import { timeAgo } from "@/components/admin/format";
+import { projectStatusStyles } from "@/components/app/projectStatus";
 import { fetchDashboardSummary } from "@/lib/apiDashboard";
 import { imageAt } from "@/lib/imageUrl";
 import { gsap, prefersReducedMotion, useGSAP } from "@/lib/gsap";
+import { useT } from "@/lib/i18n/useT";
+import type { MessageKey } from "@/lib/i18n/messages";
+
+type Translate = ReturnType<typeof useT>;
 
 /** "Good morning" / "afternoon" / "evening", from the visitor's own clock. */
-function greeting(): string {
+function greeting(t: Translate["t"]): string {
   const h = new Date().getHours();
-  if (h < 5) return "Good night";
-  if (h < 12) return "Good morning";
-  if (h < 17) return "Good afternoon";
-  return "Good evening";
+  if (h < 5) return t("dash.goodNight");
+  if (h < 12) return t("dash.goodMorning");
+  if (h < 17) return t("dash.goodAfternoon");
+  return t("dash.goodEvening");
 }
 
-/** "৳12,40,000" for money, "3" for counts. */
-function statValue(value: number, unit?: "count" | "bdt") {
+/**
+ * The line under the greeting. The API writes it in English, so in Bangla it
+ * is rebuilt from the same first to-do, or the API's fallback is translated.
+ */
+function headlineIn(summary: DashboardSummary, { locale, t, server }: Translate): string {
+  if (locale !== "bn") return summary.headline;
+  const top = summary.attention.find((a) => a.count > 0);
+  if (!top) return server(summary.headline);
+  return t(top.count === 1 ? "dash.waitingOne" : "dash.waitingMany", {
+    count: top.count,
+    label: server(top.label),
+  });
+}
+
+/** "৳12,40,000" for money, "3" for counts, in the reader's digits. */
+function statValue(value: number, unit: "count" | "bdt" | undefined, tr: Translate) {
+  // Keyed by language so a switch redraws the figure in the new digits; the
+  // counter writes its text directly, outside React.
+  const figure = <AnimatedNumber key={tr.locale} value={value} format={(n) => tr.num(n)} />;
   return unit === "bdt" ? (
     <>
       <span className="text-[0.55em] font-semibold text-stone-500 dark:text-slate-400">৳</span>
-      <AnimatedNumber value={value} />
+      {figure}
     </>
   ) : (
-    <AnimatedNumber value={value} />
+    figure
   );
 }
 
@@ -87,59 +103,59 @@ const activityIcon: Record<NotificationType, React.ComponentType<{ className?: s
 };
 
 /** The quiet links at the foot of the page, per role. */
-function shortcutsFor(role: UserRole): { href: string; label: string }[] {
-  const common = [
-    { href: "/messages", label: "Messages" },
-    { href: "/permits", label: "Permit tools" },
-    { href: "/marketplace", label: "Marketplace" },
-    { href: "/account", label: "Account" },
+function shortcutsFor(role: UserRole): { href: string; label: MessageKey }[] {
+  const common: { href: string; label: MessageKey }[] = [
+    { href: "/messages", label: "nav.messages" },
+    { href: "/permits", label: "nav.permitTools" },
+    { href: "/marketplace", label: "nav.marketplace" },
+    { href: "/account", label: "nav.account" },
   ];
   switch (role) {
     case UserRole.LAND_OWNER:
       return [
-        { href: "/projects/new", label: "Post a brief" },
-        { href: "/architects", label: "Find an architect" },
-        { href: "/engineers", label: "Find an engineer" },
-        { href: "/contractors", label: "Find a contractor" },
-        { href: "/meetings", label: "Meetings" },
+        { href: "/projects/new", label: "dash.postBrief" },
+        { href: "/architects", label: "nav.findAnArchitect" },
+        { href: "/engineers", label: "nav.findAnEngineer" },
+        { href: "/contractors", label: "nav.findAContractor" },
+        { href: "/meetings", label: "nav.meetings" },
         ...common,
       ];
     case UserRole.ADMIN:
       return [
-        { href: "/admin", label: "Admin console" },
-        { href: "/supervisor", label: "Verification queue" },
-        { href: "/admin/permits", label: "Permit data" },
-        { href: "/admin/pricing", label: "Price sheet" },
+        { href: "/admin", label: "nav.adminConsole" },
+        { href: "/supervisor", label: "nav.verificationQueue" },
+        { href: "/admin/permits", label: "nav.permitData" },
+        { href: "/admin/pricing", label: "dash.priceSheet" },
         ...common,
       ];
     case UserRole.CONTRACTOR:
       return [
-        { href: "/tenders", label: "Tenders" },
-        { href: "/briefs", label: "Open briefs" },
-        { href: "/marketplace/sell", label: "My listings" },
-        { href: "/profile/professional", label: "Profile" },
+        { href: "/tenders", label: "dash.tenders" },
+        { href: "/briefs", label: "nav.openBriefs" },
+        { href: "/marketplace/sell", label: "nav.myListings" },
+        { href: "/profile/professional", label: "nav.profile" },
         ...common,
       ];
     case UserRole.STRUCTURAL_ENGINEER:
       return [
-        { href: "/engineer", label: "Inspections & drawings" },
-        { href: "/briefs", label: "Open briefs" },
-        { href: "/profile/professional", label: "Profile" },
+        { href: "/engineer", label: "nav.inspections" },
+        { href: "/briefs", label: "nav.openBriefs" },
+        { href: "/profile/professional", label: "nav.profile" },
         ...common,
       ];
     case UserRole.SUPPLIER:
       return [
-        { href: "/marketplace/sell", label: "My listings" },
-        { href: "/marketplace/orders", label: "Incoming orders" },
-        { href: "/profile/professional", label: "Profile" },
+        { href: "/marketplace/sell", label: "nav.myListings" },
+        { href: "/marketplace/orders", label: "dash.incomingOrders" },
+        { href: "/profile/professional", label: "nav.profile" },
         ...common,
       ];
     default:
       return [
-        { href: "/briefs", label: "Open briefs" },
-        { href: "/inquiries", label: "Client requests" },
-        { href: "/meetings", label: "Meetings" },
-        { href: "/profile/professional", label: "Profile" },
+        { href: "/briefs", label: "nav.openBriefs" },
+        { href: "/inquiries", label: "dash.clientRequests" },
+        { href: "/meetings", label: "nav.meetings" },
+        { href: "/profile/professional", label: "nav.profile" },
         ...common,
       ];
   }
@@ -199,6 +215,9 @@ export default function DashboardPage() {
   const router = useRouter();
   const user = useSession((s) => s.user);
   const token = useSession((s) => s.token);
+  const tr = useT();
+  const { t, num, server, date, timeAgo, locale } = tr;
+  const dateLocale = locale === "bn" ? "bn-BD" : undefined;
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -215,9 +234,8 @@ export default function DashboardPage() {
     if (!token) return;
     fetchDashboardSummary(token)
       .then(setSummary)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Couldn't load your dashboard")
-      );
+      // An empty message falls back to a translated one when shown.
+      .catch((err) => setError(err instanceof Error ? err.message : ""));
   }, [token]);
 
   // The masthead rises line by line once the summary is in.
@@ -258,7 +276,7 @@ export default function DashboardPage() {
 
       <main className="flex-1 px-5 pt-28 pb-20 sm:px-8">
         <div className="mx-auto w-full max-w-5xl">
-          {error && <Alert className="mb-8">{error}</Alert>}
+          {error !== null && <Alert className="mb-8">{error || t("dash.loadError")}</Alert>}
 
           {!summary ? (
             <DashboardSkeleton />
@@ -267,19 +285,19 @@ export default function DashboardPage() {
               {/* ---------- Masthead ---------- */}
               <div ref={headRef}>
                 <p data-line className={sectionLabel}>
-                  Your dashboard
+                  {t("nav.yourDashboard")}
                 </p>
                 <h1
                   data-line
                   className="display-title mt-4 text-4xl text-stone-900 sm:text-6xl dark:text-white"
                 >
-                  {greeting()}, {summary.firstName}.
+                  {t("dash.greeting", { greeting: greeting(t), name: summary.firstName })}
                 </h1>
                 <p
                   data-line
                   className="mt-4 max-w-xl text-lg leading-relaxed text-stone-600 dark:text-slate-400"
                 >
-                  {summary.headline}
+                  {headlineIn(summary, tr)}
                 </p>
               </div>
 
@@ -297,13 +315,13 @@ export default function DashboardPage() {
                 {summary.stats.map((s) => {
                   const inner = (
                     <>
-                      <p className={sectionLabel}>{s.label}</p>
+                      <p className={sectionLabel}>{server(s.label)}</p>
                       <p className="display-title mt-2 text-4xl text-stone-900 sm:text-5xl dark:text-white">
-                        {statValue(s.value, s.unit)}
+                        {statValue(s.value, s.unit, tr)}
                       </p>
                       {s.hint && (
                         <p className="mt-1.5 text-sm text-stone-500 dark:text-slate-400">
-                          {s.hint}
+                          {server(s.hint)}
                         </p>
                       )}
                     </>
@@ -312,7 +330,7 @@ export default function DashboardPage() {
                     <Link key={s.key} href={s.href} className="group block">
                       {inner}
                       <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-amber-700 opacity-0 transition-opacity duration-200 group-hover:opacity-100 dark:text-amber-400">
-                        Open <ArrowUpRight className="h-3.5 w-3.5" />
+                        {t("dash.open")} <ArrowUpRight className="h-3.5 w-3.5" />
                       </span>
                     </Link>
                   ) : (
@@ -326,15 +344,17 @@ export default function DashboardPage() {
                 <div className="flex flex-col gap-12">
                   {needsYou.length > 0 && (
                     <section>
-                      <p className={sectionLabel}>Needs you</p>
+                      <p className={sectionLabel}>{t("dash.needsYou")}</p>
                       <Stagger as="ul" className="mt-3 flex flex-col" dependencies={[summary]}>
                         {needsYou.map((a) => (
                           <li key={a.key}>
                             <Link href={a.href} className={rowClass}>
                               <span className="display-title w-12 shrink-0 text-3xl text-amber-700 dark:text-amber-400">
-                                {a.count}
+                                {num(a.count)}
                               </span>
-                              <span className="flex-1 text-base font-semibold">{a.label}</span>
+                              <span className="flex-1 text-base font-semibold">
+                                {server(a.label)}
+                              </span>
                               <ArrowRight className="btn-arrow h-4 w-4 text-stone-400 group-hover:text-amber-700 dark:group-hover:text-amber-400" />
                             </Link>
                           </li>
@@ -345,29 +365,29 @@ export default function DashboardPage() {
 
                   <section>
                     <div className="flex items-baseline justify-between">
-                      <p className={sectionLabel}>{isAdmin ? "Latest projects" : "Projects"}</p>
+                      <p className={sectionLabel}>
+                        {isAdmin ? t("dash.latestProjects") : t("dash.projects")}
+                      </p>
                       <Link
                         href="/projects"
                         className="link-underline text-xs font-bold text-stone-500 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400"
                       >
-                        {isAdmin ? "All projects" : "See all"}
+                        {isAdmin ? t("dash.allProjects") : t("dash.seeAll")}
                       </Link>
                     </div>
                     {summary.projects.length === 0 ? (
                       <div className={`${surfaceClass} mt-4 p-6 sm:p-8`}>
                         <p className="display-title text-2xl sm:text-3xl">
-                          {isLandOwner ? "No projects yet." : "Nothing on your desk yet."}
+                          {isLandOwner ? t("dash.noProjects") : t("dash.nothingOnDesk")}
                         </p>
                         <p className="mt-2 max-w-md text-sm leading-relaxed text-stone-600 dark:text-slate-400">
-                          {isLandOwner
-                            ? "Post a brief and verified architects will send proposals with their fees and timelines."
-                            : "Browse the open briefs and send a proposal to get started."}
+                          {isLandOwner ? t("dash.noProjectsOwner") : t("dash.noProjectsPro")}
                         </p>
                         <Link
                           href={isLandOwner ? "/projects/new" : "/briefs"}
                           className="btn-primary mt-5 px-6 py-2.5 text-sm"
                         >
-                          {isLandOwner ? "Post a brief" : "Open briefs"}
+                          {isLandOwner ? t("dash.postBrief") : t("nav.openBriefs")}
                           <ArrowRight className="btn-arrow h-4 w-4" />
                         </Link>
                       </div>
@@ -390,13 +410,13 @@ export default function DashboardPage() {
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-lg font-semibold">{p.title}</p>
                                 <p className="mt-0.5 text-sm text-stone-500 dark:text-slate-400">
-                                  {p.areaName} · updated {formatDate(p.updatedAt)}
+                                  {t("dash.updated", { area: p.areaName, date: date(p.updatedAt) })}
                                 </p>
                               </div>
                               <span
                                 className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${projectStatusStyles[p.status]}`}
                               >
-                                {projectStatusLabels[p.status]}
+                                {t(`status.${p.status}`)}
                               </span>
                               <ArrowRight className="btn-arrow h-4 w-4 shrink-0 text-stone-400 group-hover:text-amber-700 dark:group-hover:text-amber-400" />
                             </Link>
@@ -411,7 +431,7 @@ export default function DashboardPage() {
                 <div className="flex flex-col gap-12">
                   {summary.upcoming.length > 0 && (
                     <section>
-                      <p className={sectionLabel}>Coming up</p>
+                      <p className={sectionLabel}>{t("dash.comingUp")}</p>
                       <Stagger as="ul" className="mt-3 flex flex-col" dependencies={[summary]}>
                         {summary.upcoming.map((u) => {
                           const d = new Date(u.at);
@@ -420,10 +440,10 @@ export default function DashboardPage() {
                               <Link href={u.href} className={`${rowClass} py-3.5`}>
                                 <span className="w-12 shrink-0 text-center">
                                   <span className="display-title block text-2xl leading-none">
-                                    {d.getDate()}
+                                    {num(d.getDate())}
                                   </span>
                                   <span className="mt-1 block text-[0.65rem] font-bold tracking-wider text-stone-500 uppercase dark:text-slate-400">
-                                    {d.toLocaleDateString(undefined, { month: "short" })}
+                                    {d.toLocaleDateString(dateLocale, { month: "short" })}
                                   </span>
                                 </span>
                                 <span className="min-w-0 flex-1">
@@ -432,7 +452,7 @@ export default function DashboardPage() {
                                   </span>
                                   <span className="block truncate text-xs text-stone-500 dark:text-slate-400">
                                     {u.detail} ·{" "}
-                                    {d.toLocaleTimeString(undefined, {
+                                    {d.toLocaleTimeString(dateLocale, {
                                       hour: "numeric",
                                       minute: "2-digit",
                                     })}
@@ -447,10 +467,10 @@ export default function DashboardPage() {
                   )}
 
                   <section>
-                    <p className={sectionLabel}>Activity</p>
+                    <p className={sectionLabel}>{t("dash.activity")}</p>
                     {summary.activity.length === 0 ? (
                       <p className="mt-3 text-sm text-stone-500 dark:text-slate-400">
-                        Nothing has happened yet. It will show up here as it does.
+                        {t("dash.noActivity")}
                       </p>
                     ) : (
                       <Stagger as="ul" className="mt-3 flex flex-col" dependencies={[summary]}>
@@ -503,10 +523,10 @@ export default function DashboardPage() {
 
               {/* ---------- Shortcuts ---------- */}
               <nav
-                aria-label="Shortcuts"
+                aria-label={t("dash.shortcuts")}
                 className="mt-16 border-t border-black/8 pt-6 dark:border-white/10"
               >
-                <p className={sectionLabel}>Go to</p>
+                <p className={sectionLabel}>{t("dash.goTo")}</p>
                 <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
                   {shortcutsFor(user.role).map((s) => (
                     <li key={s.href}>
@@ -514,7 +534,7 @@ export default function DashboardPage() {
                         href={s.href}
                         className="link-underline text-sm font-semibold text-stone-700 hover:text-amber-700 dark:text-slate-300 dark:hover:text-amber-400"
                       >
-                        {s.label}
+                        {t(s.label)}
                       </Link>
                     </li>
                   ))}

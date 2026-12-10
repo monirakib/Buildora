@@ -8,6 +8,8 @@ import { useSession } from "@/store/useSession";
 import { useTheme } from "@/store/useTheme";
 import { Navbar } from "@/components/landing/Navbar";
 import { IabCheckField } from "@/components/verify/IabCheckField";
+import { useT } from "@/lib/i18n/useT";
+import type { MessageKey } from "@/lib/i18n/messages";
 
 /** The three panes of the unified auth page — one login for every role, plus a
  *  signup each for land owners and professionals. */
@@ -25,32 +27,23 @@ const authBackgrounds = [
   { mode: "pro", theme: "night", src: "/auth-bg/signup-professional-night.png" },
 ] as const;
 
-// Kicker / headline / sub-line for each pane.
-const heroCopy: Record<Mode, { kicker: string; title: string; sub: string }> = {
-  login: {
-    kicker: "Welcome back",
-    title: "Log in to Buildora.",
-    sub: "One login for land owners and professionals alike.",
-  },
-  owner: {
-    kicker: "For land owners",
-    title: "Start your project.",
-    sub: "Create an account to post your project brief and meet verified professionals.",
-  },
-  pro: {
-    kicker: "For professionals",
-    title: "Grow your practice.",
-    sub: "Architects, engineers, contractors and suppliers: meet serious clients, get paid through protected escrow, and carry a badge people trust.",
-  },
+// Kicker / headline / sub-line for each pane, as dictionary keys.
+const heroCopy: Record<Mode, { kicker: MessageKey; title: MessageKey; sub: MessageKey }> = {
+  login: { kicker: "auth.loginKicker", title: "auth.loginTitle", sub: "auth.loginSub" },
+  owner: { kicker: "auth.ownerKicker", title: "auth.ownerTitle", sub: "auth.ownerSub" },
+  pro: { kicker: "auth.proKicker", title: "auth.proTitle", sub: "auth.proSub" },
 };
 
-// The four professional actors, mirroring the API's PROFESSIONAL_ROLES.
-const roleOptions = [
-  { value: "ARCHITECT", label: "Architect" },
-  { value: "STRUCTURAL_ENGINEER", label: "Structural engineer" },
-  { value: "CONTRACTOR", label: "Contractor" },
-  { value: "SUPPLIER", label: "Material supplier" },
-] as const;
+// The four professional actors, mirroring the API's PROFESSIONAL_ROLES. Their
+// names come from the dictionary's `role.<value>`.
+const roleOptions = ["ARCHITECT", "STRUCTURAL_ENGINEER", "CONTRACTOR", "SUPPLIER"] as const;
+
+// The three panes' tab names.
+const modeTabs: { value: Mode; label: MessageKey }[] = [
+  { value: "login", label: "auth.tabLogin" },
+  { value: "owner", label: "auth.tabOwner" },
+  { value: "pro", label: "auth.tabPro" },
+];
 
 const inputClass =
   "block w-full rounded-xl border border-stone-300/80 bg-white/70 px-4 py-2.5 text-sm text-stone-900 placeholder-stone-400 backdrop-blur transition outline-none focus:border-amber-500 focus:bg-white/90 focus:ring-2 focus:ring-amber-400/30 dark:border-white/15 dark:bg-white/5 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/10";
@@ -58,10 +51,6 @@ const inputClass =
 const labelClass = "mb-1.5 block text-sm font-semibold";
 
 const hintClass = "mt-1.5 text-xs font-medium text-stone-600 dark:text-slate-400";
-
-const optionalTag = (
-  <span className="font-medium text-stone-500 dark:text-slate-400">(optional)</span>
-);
 
 /**
  * Liquid-glass surface — translucent tint, heavy frosted blur + saturation, a
@@ -93,6 +82,7 @@ function PasswordInput({
   minLength: number;
   autoComplete: string;
 }) {
+  const { t } = useT();
   return (
     <div className="relative">
       <input
@@ -108,8 +98,8 @@ function PasswordInput({
       <button
         type="button"
         onClick={onToggleVisible}
-        aria-label={visible ? "Hide password" : "Show password"}
-        title={visible ? "Hide password" : "Show password"}
+        aria-label={visible ? t("auth.hidePassword") : t("auth.showPassword")}
+        title={visible ? t("auth.hidePassword") : t("auth.showPassword")}
         className="absolute inset-y-0 right-0 grid w-11 place-items-center text-stone-400 transition hover:text-stone-700 dark:hover:text-slate-200"
       >
         {visible ? (
@@ -164,6 +154,7 @@ export default function AuthPage() {
   const router = useRouter();
   const { user, setSession, clearSession } = useSession();
   const theme = useTheme((s) => s.mode);
+  const { t } = useT();
 
   const [mode, setMode] = useState<Mode>("login");
   // One superset form — the login pane uses identifier/password; the owner
@@ -223,7 +214,7 @@ export default function AuthPage() {
     setError(null);
 
     if (mode !== "login" && form.password !== form.confirmPassword) {
-      setError("Passwords don't match");
+      setError(t("auth.passwordsDiffer"));
       return;
     }
 
@@ -262,9 +253,9 @@ export default function AuthPage() {
     } catch (err) {
       // fetch throws a TypeError when the API itself is unreachable.
       if (err instanceof TypeError) {
-        setError("Can't reach the server. Please try again in a moment.");
+        setError(t("auth.offline"));
       } else {
-        setError(err instanceof Error ? err.message : "Something went wrong");
+        setError(err instanceof Error ? err.message : t("auth.failed"));
       }
     } finally {
       setLoading(false);
@@ -278,6 +269,9 @@ export default function AuthPage() {
   const copy = heroCopy[mode];
   const modeIndex = (["login", "owner", "pro"] as const).indexOf(mode);
   const isSignup = mode !== "login";
+  const optionalTag = (
+    <span className="font-medium text-stone-500 dark:text-slate-400">{t("auth.optional")}</span>
+  );
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -323,22 +317,22 @@ export default function AuthPage() {
             <div className={`${glassCardClass} p-8 text-center`}>
               <div className="relative z-10">
                 <p className="animate-rise-in text-[0.7rem] font-bold tracking-[0.22em] text-stone-500 uppercase dark:text-slate-400">
-                  Signed in
+                  {t("auth.signedIn")}
                 </p>
                 <h1 className="display-title animate-rise-in [animation-delay:70ms] mt-3 text-3xl">
-                  Welcome back, {user.name.split(" ")[0]}
+                  {t("auth.welcomeBack", { name: user.name.split(" ")[0] ?? user.name })}
                 </h1>
                 <p className="mt-2 text-sm text-stone-600 dark:text-slate-400">{user.email}</p>
                 <div className="mt-8 flex flex-col gap-3">
                   <Link href="/dashboard" className="rounded-full btn-primary px-8 py-3 text-sm">
-                    Go to dashboard
+                    {t("auth.goToDashboard")}
                   </Link>
                   <button
                     type="button"
                     onClick={clearSession}
                     className="rounded-full border border-white/40 bg-white/20 px-8 py-3 text-sm font-bold backdrop-blur transition hover:border-amber-500 hover:text-amber-700 dark:border-white/15 dark:bg-white/5 dark:hover:border-amber-400 dark:hover:text-amber-300"
                   >
-                    Log out
+                    {t("nav.logout")}
                   </button>
                 </div>
               </div>
@@ -346,13 +340,13 @@ export default function AuthPage() {
           ) : (
             <>
               <p className="animate-rise-in text-[0.7rem] font-bold tracking-[0.22em] text-stone-500 uppercase dark:text-slate-400">
-                {copy.kicker}
+                {t(copy.kicker)}
               </p>
               <h1 className="display-title mt-3 text-4xl text-stone-900 [text-shadow:0_1px_10px_rgba(255,255,255,0.6)] sm:text-5xl dark:text-white dark:[text-shadow:0_1px_12px_rgba(0,0,0,0.5)]">
-                {copy.title}
+                {t(copy.title)}
               </h1>
               <p className="mt-3 font-medium text-stone-800 [text-shadow:0_1px_8px_rgba(255,255,255,0.7)] dark:text-slate-200 dark:[text-shadow:0_1px_10px_rgba(0,0,0,0.5)]">
-                {copy.sub}
+                {t(copy.sub)}
               </p>
 
               <div className={`${glassCardClass} mt-8 p-6 sm:p-8`}>
@@ -365,13 +359,7 @@ export default function AuthPage() {
                       className="absolute top-1 bottom-1 left-1 w-[calc(33.333%-0.25rem)] rounded-full bg-stone-900 shadow transition-transform duration-300 dark:bg-amber-400"
                       style={{ transform: `translateX(${modeIndex * 100}%)` }}
                     />
-                    {(
-                      [
-                        { value: "login", label: "Log in" },
-                        { value: "owner", label: "Land owner" },
-                        { value: "pro", label: "Professional" },
-                      ] as const
-                    ).map((m) => (
+                    {modeTabs.map((m) => (
                       <button
                         key={m.value}
                         type="button"
@@ -382,15 +370,13 @@ export default function AuthPage() {
                             : "text-stone-600 hover:text-stone-900 dark:text-slate-400 dark:hover:text-slate-200"
                         }`}
                       >
-                        {m.label}
+                        {t(m.label)}
                       </button>
                     ))}
                   </div>
                   {isSignup && (
                     <p className="mt-3 text-center text-xs font-semibold text-stone-500 dark:text-slate-400">
-                      {mode === "owner"
-                        ? "Signing up as a land owner"
-                        : "Signing up as a professional"}
+                      {mode === "owner" ? t("auth.signingUpOwner") : t("auth.signingUpPro")}
                     </p>
                   )}
 
@@ -399,7 +385,7 @@ export default function AuthPage() {
                     {mode === "login" && (
                       <div>
                         <label htmlFor="identifier" className={labelClass}>
-                          Email or username
+                          {t("auth.identifier")}
                         </label>
                         <input
                           id="identifier"
@@ -417,31 +403,31 @@ export default function AuthPage() {
                     {mode === "pro" && (
                       <>
                         <div>
-                          <span className={labelClass}>Your profession</span>
+                          <span className={labelClass}>{t("auth.profession")}</span>
                           {/* Radio cards — each label wraps a visually hidden native
                               radio, so `required` and keyboard selection work for
                               free; `has-checked:` styles the selected card. */}
                           <div className="grid grid-cols-2 gap-2">
                             {roleOptions.map((r) => (
                               <label
-                                key={r.value}
+                                key={r}
                                 className="flex cursor-pointer items-center justify-center rounded-xl border border-stone-300/80 bg-white/60 px-3 py-2.5 text-center text-sm font-semibold text-stone-600 backdrop-blur transition select-none hover:border-stone-400 has-checked:border-amber-500 has-checked:bg-amber-400/15 has-checked:text-stone-950 has-focus-visible:ring-2 has-focus-visible:ring-amber-400/40 dark:border-white/15 dark:bg-white/5 dark:text-slate-400 dark:hover:border-white/30 dark:has-checked:border-amber-400 dark:has-checked:bg-amber-400/10 dark:has-checked:text-amber-200"
                               >
                                 <input
                                   type="radio"
                                   name="role"
                                   required
-                                  value={r.value}
-                                  checked={form.role === r.value}
+                                  value={r}
+                                  checked={form.role === r}
                                   onChange={set("role")}
                                   className="sr-only"
                                 />
-                                {r.label}
+                                {t(`role.${r}`)}
                               </label>
                             ))}
                           </div>
                         </div>
-                        <SectionLabel>About you</SectionLabel>
+                        <SectionLabel>{t("auth.aboutYou")}</SectionLabel>
                       </>
                     )}
 
@@ -450,7 +436,7 @@ export default function AuthPage() {
                       <>
                         <div>
                           <label htmlFor="name" className={labelClass}>
-                            Full name
+                            {t("auth.fullName")}
                           </label>
                           <input
                             id="name"
@@ -466,7 +452,7 @@ export default function AuthPage() {
 
                         <div>
                           <label htmlFor="username" className={labelClass}>
-                            Username
+                            {t("auth.username")}
                           </label>
                           <input
                             id="username"
@@ -480,16 +466,13 @@ export default function AuthPage() {
                             onChange={set("username")}
                             className={inputClass}
                           />
-                          <p className={hintClass}>
-                            Letters, numbers and underscores. This is permanent and can&apos;t be
-                            changed later.
-                          </p>
+                          <p className={hintClass}>{t("auth.usernameHint")}</p>
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <label htmlFor="email" className={labelClass}>
-                              Email
+                              {t("auth.email")}
                             </label>
                             <input
                               id="email"
@@ -503,7 +486,7 @@ export default function AuthPage() {
                           </div>
                           <div>
                             <label htmlFor="phone" className={labelClass}>
-                              Phone {optionalTag}
+                              {t("auth.phone")} {optionalTag}
                             </label>
                             <input
                               id="phone"
@@ -523,7 +506,7 @@ export default function AuthPage() {
                       <>
                         <div>
                           <label htmlFor="company" className={labelClass}>
-                            Firm / company
+                            {t("auth.company")}
                           </label>
                           <input
                             id="company"
@@ -540,12 +523,12 @@ export default function AuthPage() {
                         {/* Credentials — optional now, required before the account
                             can be submitted for verification review. The section
                             label marks everything below as optional. */}
-                        <SectionLabel>Credentials &amp; experience, optional</SectionLabel>
+                        <SectionLabel>{t("auth.credentials")}</SectionLabel>
 
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <label htmlFor="licenseAuthority" className={labelClass}>
-                              License body
+                              {t("auth.licenseBody")}
                             </label>
                             <input
                               id="licenseAuthority"
@@ -589,7 +572,7 @@ export default function AuthPage() {
                           ) : (
                             <div>
                               <label htmlFor="licenseNumber" className={labelClass}>
-                                License no.
+                                {t("auth.licenseNo")}
                               </label>
                               <input
                                 id="licenseNumber"
@@ -615,12 +598,12 @@ export default function AuthPage() {
 
                         <div>
                           <label htmlFor="specialties" className={labelClass}>
-                            Specialties
+                            {t("auth.specialties")}
                           </label>
                           <input
                             id="specialties"
                             type="text"
-                            placeholder="e.g. Residential towers, RCC design"
+                            placeholder={t("auth.specialtiesPlaceholder")}
                             value={form.specialties}
                             onChange={set("specialties")}
                             className={inputClass}
@@ -630,7 +613,7 @@ export default function AuthPage() {
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <label htmlFor="yearsExperience" className={labelClass}>
-                              Experience (yrs)
+                              {t("auth.experience")}
                             </label>
                             <input
                               id="yearsExperience"
@@ -644,7 +627,7 @@ export default function AuthPage() {
                           </div>
                           <div>
                             <label htmlFor="website" className={labelClass}>
-                              Website
+                              {t("auth.website")}
                             </label>
                             <input
                               id="website"
@@ -659,13 +642,13 @@ export default function AuthPage() {
 
                         {/* Marks the end of the optional section — passwords below
                             are required again. */}
-                        <SectionLabel>Account security</SectionLabel>
+                        <SectionLabel>{t("auth.security")}</SectionLabel>
                       </>
                     )}
 
                     <div>
                       <label htmlFor="password" className={labelClass}>
-                        Password
+                        {t("auth.password")}
                       </label>
                       <PasswordInput
                         id="password"
@@ -676,14 +659,14 @@ export default function AuthPage() {
                         minLength={isSignup ? 8 : 1}
                         autoComplete={isSignup ? "new-password" : "current-password"}
                       />
-                      {isSignup && <p className={hintClass}>At least 8 characters.</p>}
+                      {isSignup && <p className={hintClass}>{t("auth.passwordHint")}</p>}
                       {mode === "login" && (
                         <p className="mt-1.5 text-right text-xs font-medium">
                           <Link
                             href="/forgot-password"
                             className="text-amber-700 hover:underline dark:text-amber-400"
                           >
-                            Forgot password?
+                            {t("auth.forgot")}
                           </Link>
                         </p>
                       )}
@@ -692,7 +675,7 @@ export default function AuthPage() {
                     {isSignup && (
                       <div>
                         <label htmlFor="confirmPassword" className={labelClass}>
-                          Confirm password
+                          {t("auth.confirmPassword")}
                         </label>
                         <PasswordInput
                           id="confirmPassword"
@@ -710,8 +693,7 @@ export default function AuthPage() {
 
                     {mode === "pro" && (
                       <p className="rounded-xl border border-amber-500/25 bg-amber-400/10 px-4 py-2.5 text-xs font-medium text-stone-700 dark:border-amber-300/15 dark:text-slate-300">
-                        Your account starts unverified. Submit your documents afterwards to earn the
-                        Platform Verified badge.
+                        {t("auth.proNote")}
                       </p>
                     )}
 
@@ -720,7 +702,11 @@ export default function AuthPage() {
                       disabled={loading}
                       className="mt-1 rounded-full btn-primary px-8 py-3 text-sm disabled:opacity-60"
                     >
-                      {loading ? "Please wait…" : isSignup ? "Create account" : "Log in"}
+                      {loading
+                        ? t("auth.wait")
+                        : isSignup
+                          ? t("auth.createAccount")
+                          : t("auth.login")}
                     </button>
                   </form>
                 </div>

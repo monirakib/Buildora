@@ -4,7 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-manrope), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
 
   /**
    * Motion curves — the house easings, overriding Tailwind's built-ins.
@@ -967,6 +967,17 @@ a.btn-danger:active {
   letter-spacing: -0.03em;
   line-height: 1.05;
   text-wrap: balance;
+}
+
+/* Bangla. Bengali letters join into conjuncts, and any letter-spacing (the
+   tight headline tracking, the wide uppercase kickers) pulls them apart. Its
+   vowel signs also sit above and below the line, so the headline line-height
+   that suits Latin clips them. Unlayered, so these win over the utilities. */
+html:lang(bn) body * {
+  letter-spacing: normal;
+}
+html:lang(bn) .display-title {
+  line-height: 1.3;
 }
 
 /* ---------- Welcome screen ----------

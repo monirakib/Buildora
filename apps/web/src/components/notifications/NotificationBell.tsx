@@ -27,10 +27,11 @@ import {
   X,
 } from "lucide-react";
 import { NotificationType, type AppNotification } from "@buildora/shared";
-import { timeAgo } from "@/components/admin/format";
 import { useNotifications } from "@/store/useNotifications";
 import { useSession } from "@/store/useSession";
 import { avatarAt } from "@/lib/imageUrl";
+import { useT } from "@/lib/i18n/useT";
+import type { MessageKey } from "@/lib/i18n/messages";
 
 /** Fallback refresh, in case a socket push is missed (sleep, flaky network). */
 const POLL_EVERY_MS = 60_000;
@@ -127,11 +128,11 @@ const TYPE_STYLES: Record<
  * between four plain choices instead of all ten kinds: person-to-person
  * contact, everything about the actual work, and announcements.
  */
-const FILTERS: { label: string; types: NotificationType[] | null }[] = [
-  { label: "All", types: null },
-  { label: "Messages", types: [NotificationType.MESSAGE, NotificationType.CALL] },
+const FILTERS: { label: MessageKey; types: NotificationType[] | null }[] = [
+  { label: "notif.filterAll", types: null },
+  { label: "notif.filterMessages", types: [NotificationType.MESSAGE, NotificationType.CALL] },
   {
-    label: "Updates",
+    label: "notif.filterUpdates",
     types: [
       NotificationType.INQUIRY,
       NotificationType.PROPOSAL,
@@ -149,7 +150,7 @@ const FILTERS: { label: string; types: NotificationType[] | null }[] = [
       NotificationType.AFTERCARE,
     ],
   },
-  { label: "Offers", types: [NotificationType.PROMOTION, NotificationType.SYSTEM] },
+  { label: "notif.filterOffers", types: [NotificationType.PROMOTION, NotificationType.SYSTEM] },
 ];
 
 /** The coloured square (or the sender's photo) at the left of a row. */
@@ -192,6 +193,7 @@ function NotificationRow({
   onOpen: (n: AppNotification) => void;
   onDismiss: (id: string) => void;
 }) {
+  const { t, timeAgo } = useT();
   const unread = !notification.readAt;
   return (
     <li
@@ -238,8 +240,8 @@ function NotificationRow({
             <button
               type="button"
               onClick={() => onMarkRead(notification.id)}
-              aria-label="Mark as read"
-              title="Mark as read"
+              aria-label={t("notif.markRead")}
+              title={t("notif.markRead")}
               className={rowActionClass}
             >
               <Check className="h-3.5 w-3.5" />
@@ -248,8 +250,8 @@ function NotificationRow({
           <button
             type="button"
             onClick={() => onDismiss(notification.id)}
-            aria-label="Dismiss notification"
-            title="Dismiss"
+            aria-label={t("notif.dismissLabel")}
+            title={t("notif.dismiss")}
             className={rowActionClass}
           >
             <X className="h-3.5 w-3.5" />
@@ -284,6 +286,7 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
   const markAllRead = useNotifications((s) => s.markAllRead);
   const dismiss = useNotifications((s) => s.dismiss);
   const clearAll = useNotifications((s) => s.clearAll);
+  const { t, num } = useT();
 
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -359,7 +362,9 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+        aria-label={
+          unreadCount > 0 ? t("notif.titleUnread", { count: unreadCount }) : t("notif.title")
+        }
         aria-expanded={open}
         aria-haspopup="true"
         className={`relative grid h-9 w-9 place-items-center rounded-full border transition ${buttonTone}`}
@@ -369,7 +374,7 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
           <span
             className={`absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber-400 px-1 text-[0.6rem] font-extrabold text-stone-950 shadow ring-2 ${badgeRing}`}
           >
-            {unreadCount > 9 ? "9+" : unreadCount}
+            {unreadCount > 9 ? `${num(9)}+` : num(unreadCount)}
           </span>
         )}
       </button>
@@ -380,10 +385,10 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
         <div className="absolute top-full right-0 z-50 mt-3 w-[min(22rem,calc(100vw-2rem))] origin-top-right animate-[popover-in_180ms_var(--ease-out)_both] overflow-hidden rounded-2xl border border-black/10 bg-white shadow-2xl shadow-black/20 dark:border-white/10 dark:bg-stone-950">
           <div className="flex items-center justify-between gap-2 border-b border-black/10 px-4 py-3 dark:border-white/10">
             <p className="text-sm font-extrabold text-stone-900 dark:text-white">
-              Notifications
+              {t("notif.title")}
               {unreadCount > 0 && (
                 <span className="ml-2 rounded-full bg-amber-400 px-1.5 py-0.5 text-[0.65rem] font-extrabold text-stone-950">
-                  {unreadCount}
+                  {num(unreadCount)}
                 </span>
               )}
             </p>
@@ -394,7 +399,7 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
                 className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-stone-500 transition hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
-                Mark all read
+                {t("notif.markAllRead")}
               </button>
             )}
           </div>
@@ -415,7 +420,7 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
                       : "bg-stone-100 text-stone-600 hover:text-stone-900 dark:bg-white/10 dark:text-stone-300 dark:hover:text-white"
                   }`}
                 >
-                  {f.label}
+                  {t(f.label)}
                 </button>
               );
             })}
@@ -424,16 +429,16 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
           <div className="max-h-96 overflow-y-auto">
             {loading && items.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-stone-500 dark:text-stone-400">
-                Loading…
+                {t("notif.loading")}
               </p>
             ) : items.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <Bell className="mx-auto h-7 w-7 text-stone-300 dark:text-stone-600" />
                 <p className="mt-2 text-sm font-bold text-stone-700 dark:text-stone-300">
-                  Nothing here yet
+                  {t("notif.emptyTitle")}
                 </p>
                 <p className="mt-1 text-xs text-stone-500 dark:text-stone-500">
-                  Messages, project updates and offers will show up here.
+                  {t("notif.emptyBody")}
                 </p>
               </div>
             ) : (
@@ -459,7 +464,7 @@ export function NotificationBell({ tone = "dark" }: { tone?: "dark" | "surface" 
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-stone-500 transition hover:bg-red-500/10 hover:text-red-600 dark:text-stone-400 dark:hover:bg-red-500/15 dark:hover:text-red-300"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Clear all
+                {t("notif.clearAll")}
               </button>
             </div>
           )}

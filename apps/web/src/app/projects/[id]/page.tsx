@@ -65,12 +65,9 @@ import {
   type PhaseKey,
   type ProjectSnapshot,
 } from "@/components/project/hub/phases";
-import { TAB_LABELS, TAB_ORDER, parseTab, type TabKey } from "@/components/project/hub/tabs";
-import {
-  buildingTypeLabels,
-  projectStatusLabels,
-  projectStatusStyles,
-} from "@/components/app/projectStatus";
+import { TAB_ORDER, parseTab, type TabKey } from "@/components/project/hub/tabs";
+import { buildingTypeLabels, projectStatusStyles } from "@/components/app/projectStatus";
+import { useT } from "@/lib/i18n/useT";
 import { LoadError } from "@/components/ui/LoadError";
 import { isNotVisible } from "@/lib/api";
 
@@ -124,6 +121,7 @@ export default function ProjectDetailPage() {
   const token = useSession((s) => s.token);
   // False until the login has been restored after a page load (see SessionSync).
   const bootstrapped = useSession((s) => s.bootstrapped);
+  const { t } = useT();
 
   const [project, setProject] = useState<Project | null>(null);
   const [contract, setContract] = useState<Contract | null>(null);
@@ -393,7 +391,7 @@ export default function ProjectDetailPage() {
     const phase = (progress.phases as Record<string, (typeof progress.phases)["architect"]>)[key];
     return {
       key,
-      label: TAB_LABELS[key],
+      label: t(`tab.${key}`),
       fraction: incomplete ? undefined : phase?.fraction,
       locked: !incomplete && phase ? !phase.unlocked : false,
       needsYou: !incomplete && (phase?.needsYou ?? false),
@@ -438,7 +436,7 @@ export default function ProjectDetailPage() {
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-bold ${projectStatusStyles[project.status]}`}
                 >
-                  {projectStatusLabels[project.status]}
+                  {t(`status.${project.status}`)}
                 </span>
                 <p className="text-sm text-stone-500 dark:text-slate-500">
                   {project.areaName} ·{" "}
@@ -515,7 +513,7 @@ export default function ProjectDetailPage() {
           {/* Tab content ------------------------------------------------- */}
           <div className="flex flex-col gap-10 pt-2">
             {activeLocked ? (
-              <LockedTab reason={activePhase?.blockedReason} label={TAB_LABELS[tab]} />
+              <LockedTab reason={activePhase?.blockedReason} label={t(`tab.${tab}`)} />
             ) : (
               <>
                 {tab === "overview" && (

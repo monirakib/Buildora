@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
+import { Manrope, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
 import { CursorGlow } from "@/components/CursorGlow";
 import { SessionSync } from "@/components/SessionSync";
@@ -18,6 +18,18 @@ import { siteUrl } from "@/lib/site";
 const manrope = Manrope({
   subsets: ["latin"],
   variable: "--font-manrope",
+  display: "swap",
+});
+
+/**
+ * Bangla text. Listed after Manrope in the font stack (globals.css), so Latin
+ * characters stay in Manrope and only Bengali ones fall through to this. Its
+ * @font-face carries a Bengali unicode-range, so a page with no Bangla on it
+ * never downloads the file.
+ */
+const notoBengali = Noto_Sans_Bengali({
+  subsets: ["bengali"],
+  variable: "--font-bengali",
   display: "swap",
 });
 
@@ -65,15 +77,20 @@ export const viewport: Viewport = {
 
 /** Applies the persisted theme before first paint to avoid a flash. */
 /**
- * Runs before first paint. Two jobs: apply the persisted theme so night mode
- * never flashes light, and mark the document for the welcome screen when this
+ * Runs before first paint. Three jobs: apply the persisted theme so night mode
+ * never flashes light, set `<html lang>` to the chosen language (see
+ * store/useLocale), and mark the document for the welcome screen when this
  * browser session has not seen it yet (see components/SplashScreen).
  */
-const themeScript = `try{if(localStorage.getItem("buildora-theme")==="night")document.documentElement.classList.add("dark")}catch(e){}try{if(!sessionStorage.getItem("buildora-welcomed"))document.documentElement.classList.add("splash")}catch(e){}`;
+const themeScript = `try{if(localStorage.getItem("buildora-theme")==="night")document.documentElement.classList.add("dark")}catch(e){}try{if(localStorage.getItem("buildora-locale")==="bn")document.documentElement.lang="bn"}catch(e){}try{if(!sessionStorage.getItem("buildora-welcomed"))document.documentElement.classList.add("splash")}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={manrope.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${manrope.variable} ${notoBengali.variable}`}
+      suppressHydrationWarning
+    >
       <body className="min-h-screen bg-[#f5f2ec] font-sans text-stone-900 antialiased transition-colors duration-500 dark:bg-[#060a15] dark:text-slate-100">
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <SplashScreen />
