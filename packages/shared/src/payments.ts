@@ -1,4 +1,4 @@
-import type { PaymentPurpose, PaymentSessionStatus } from "./enums";
+import type { PaymentPurpose, PaymentSessionStatus, SettlementState } from "./enums";
 
 /**
  * Gateway payments, through SSLCommerz.
@@ -55,4 +55,22 @@ export interface PaymentConfig {
   configured: boolean;
   /** True while pointed at the sandbox, so the UI can say "test payment". */
   sandbox: boolean;
+}
+
+/**
+ * A payment the gateway confirmed but the platform did not manage to apply, or
+ * applied only partly. Shown to supervisors so money is never silently lost.
+ */
+export interface PaymentNeedingAttention {
+  id: string;
+  tranId: string;
+  /** The gateway's own reference, for finding it on their statement. */
+  bankTranId?: string;
+  purpose: PaymentPurpose;
+  amountBdt: number;
+  settlement: SettlementState;
+  /** Why it needs attention, in words. */
+  reason: string;
+  payer: { id: string; name: string; email: string };
+  paidAt?: string;
 }
