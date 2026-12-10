@@ -20,6 +20,31 @@ import type { NextFunction, Request, Response } from "express";
  * worst case of a restart clearing the counters is that a caller gets a fresh
  * window. Nothing security-critical rests on it.
  */
+
+type Window = { count: number; resetAt: number };
+
+/**
+ * Every limiter's counters, so one timer can tidy them all. Expired windows used
+ * to be swept on every request, which walked the whole map each time; a timer
+ * does the same housekeeping once a minute instead.
+ */
+const allCounters = new Set<Map<string, Window>>();
+let sweeper: NodeJS.Timeout | undefined;
+
+function startSweeper() {
+  if (sweeper) return;
+  sweeper = setInterval(() => {
+    const now = Date.now();
+    for (const hits of allCounters) {
+      for (const [key, entry] of hits) {
+        if (entry.resetAt <= now) hits.delete(key);
+      }
+    }
+  }, 60_000);
+  // Don't let this timer be the reason the process stays alive (tests, shutdown).
+  sweeper.unref();
+}
+
 export function rateLimit({
   windowMs,
   max,
@@ -37,19 +62,18 @@ export function rateLimit({
    */
   keyBy?: (req: Request) => string;
 }) {
-  const hits = new Map<string, { count: number; resetAt: number }>();
+  const hits = new Map<string, Window>();
+  allCounters.add(hits);
+  startSweeper();
 
   return function rateLimiter(req: Request, res: Response, next: NextFunction) {
     const now = Date.now();
     const key = keyBy ? keyBy(req) : (req.ip ?? "unknown");
 
-    // Drop expired windows as we go, so the map can't grow without bound.
-    for (const [k, v] of hits) {
-      if (v.resetAt <= now) hits.delete(k);
-    }
-
+    // An expired window may still be in the map until the next sweep, so it
+    // counts as "no window" here: this caller starts a fresh one.
     const entry = hits.get(key);
-    if (!entry) {
+    if (!entry || entry.resetAt <= now) {
       hits.set(key, { count: 1, resetAt: now + windowMs });
       return next();
     }
