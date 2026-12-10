@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Link2, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { Copy, Link2, RefreshCw, ShieldCheck } from "lucide-react";
 import { disableProjectShare, enableProjectShare, getProjectShare } from "@/lib/apiEstimator";
 import { surfaceClass } from "@/components/ui/surface";
 
@@ -115,6 +116,20 @@ export function ShareSection({ projectId, token }: { projectId: string; token: s
             {busy ? "Creating…" : "Create a share link"}
           </button>
         )}
+      </div>
+
+      <div className={`mt-4 ${cardClass}`}>
+        <p className="text-sm font-bold text-stone-900 dark:text-slate-100">For your bank</p>
+        <p className="mt-1 text-sm text-stone-600 dark:text-slate-400">
+          A sealed progress certificate with your approvals, signed-off stages and escrow payments.
+          The loan officer scans its QR code to check it against the ledger.
+        </p>
+        <Link
+          href={`/projects/${projectId}/certificate`}
+          className="mt-4 inline-flex items-center gap-2 rounded-full btn-secondary px-5 py-2 text-sm"
+        >
+          <ShieldCheck className="h-4 w-4" /> Progress certificate
+        </Link>
       </div>
     </section>
   );

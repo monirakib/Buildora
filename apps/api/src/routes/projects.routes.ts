@@ -71,6 +71,12 @@ import {
   getProjectShare,
 } from "../controllers/publicshare.controller";
 import { acceptHandover, getHandover, saveHandover } from "../controllers/handover.controller";
+import {
+  issueCertificate,
+  listCertificates,
+  revokeCertificate,
+  sendCertificate,
+} from "../controllers/certificate.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
@@ -138,6 +144,12 @@ projectsRouter.delete("/:id/attendance/:checkInId", deleteCheckIn);
 projectsRouter.get("/:id/share", getProjectShare);
 projectsRouter.post("/:id/share", enableProjectShare);
 projectsRouter.delete("/:id/share", disableProjectShare);
+// Progress certificates for a bank (owner only; checked in the handler). Sending
+// is limited per certificate, and each send is one email to one address.
+projectsRouter.get("/:id/certificates", listCertificates);
+projectsRouter.post("/:id/certificates", issueCertificate);
+projectsRouter.post("/:id/certificates/:certId/revoke", revokeCertificate);
+projectsRouter.post("/:id/certificates/:certId/send", sendCertificate);
 projectsRouter.get("/:id/handover", getHandover);
 projectsRouter.put("/:id/handover", saveHandover);
 projectsRouter.post("/:id/handover/accept", acceptHandover);

@@ -2,6 +2,7 @@ export * from "./assistant";
 export * from "./attendance";
 export * from "./bangladesh";
 export * from "./bidding";
+export * from "./certificate";
 export * from "./constants";
 export * from "./delivery";
 export * from "./enums";

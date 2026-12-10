@@ -1,13 +1,16 @@
 import { Router } from "express";
 import { getPublicProgress } from "../controllers/publicshare.controller";
+import { getPublicCertificate } from "../controllers/certificate.controller";
 import { rateLimit } from "../middleware/rateLimit";
 
 /**
- * The only unauthenticated data route in the platform.
+ * The unauthenticated data routes: the family share link and the bank's
+ * certificate check.
  *
- * It is mounted outside every auth middleware on purpose: the whole point is
- * that someone with the link and no Buildora account can open it. What makes
- * that safe is the payload, not a guard — see publicshare.controller.
+ * They are mounted outside every auth middleware on purpose: the whole point
+ * is that someone with the link and no Buildora account can open it. Why each
+ * one is safe to expose is explained in publicshare.controller and
+ * certificate.controller.
  */
 export const publicRouter = Router();
 
@@ -28,4 +31,18 @@ publicRouter.get(
     message: "Too many requests, wait a moment and reload",
   }),
   getPublicProgress
+);
+
+/**
+ * A loan officer checking a progress certificate. Same ceiling and the same
+ * reason: the code is the only way in, so guessing must stay slow.
+ */
+publicRouter.get(
+  "/certificates/:code",
+  rateLimit({
+    windowMs: 60_000,
+    max: 60,
+    message: "Too many requests, wait a moment and reload",
+  }),
+  getPublicCertificate
 );
