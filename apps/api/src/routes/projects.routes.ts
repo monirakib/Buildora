@@ -41,9 +41,11 @@ import { getProjectBuild } from "../controllers/build.controller";
 import {
   createSiteDiaryEntry,
   deleteSiteDiaryEntry,
+  draftDiaryFromVoice,
   getDiaryDigest,
   getSiteForecast,
   listSiteDiary,
+  readDiaryAudio,
   updateSiteDiaryEntry,
 } from "../controllers/sitediary.controller";
 import {
@@ -187,6 +189,15 @@ projectsRouter.get("/:id/diary/forecast", getSiteForecast);
 projectsRouter.get("/:id/diary/digest", aiInlineLimit, aiDailyBudget, getDiaryDigest);
 projectsRouter.get("/:id/diary", listSiteDiary);
 projectsRouter.post("/:id/diary", createSiteDiaryEntry);
+// Spoken report -> transcript -> a draft for the form. The limiters run
+// before the upload is read, so a refused caller costs no bandwidth.
+projectsRouter.post(
+  "/:id/diary/voice",
+  aiInlineLimit,
+  aiDailyBudget,
+  readDiaryAudio,
+  draftDiaryFromVoice
+);
 projectsRouter.patch("/:id/diary/:entryId", updateSiteDiaryEntry);
 projectsRouter.delete("/:id/diary/:entryId", deleteSiteDiaryEntry);
 

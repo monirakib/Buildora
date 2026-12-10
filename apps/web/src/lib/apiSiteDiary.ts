@@ -1,11 +1,12 @@
 import type {
+  DiaryVoiceDraft,
   SiteDiaryEntry,
   SiteDiaryEntryEdit,
   SiteDiaryEntryInput,
   SiteDiarySummary,
   WeatherForecastDay,
 } from "@buildora/shared";
-import { request } from "./api";
+import { API_BASE_URL, request } from "./api";
 
 /** Small helper — every call in this module is authenticated. */
 function authed(token: string) {
@@ -94,4 +95,29 @@ export async function deleteSiteDiaryEntry(
     { method: "DELETE", headers: authed(token) }
   );
   return res.data.summary;
+}
+
+/**
+ * POST /api/projects/:id/diary/voice — send a spoken day report, get back what
+ * was heard and a draft of the diary fields. Nothing is saved by this call.
+ */
+export async function draftDiaryFromVoice(
+  token: string,
+  projectId: string,
+  recording: Blob
+): Promise<DiaryVoiceDraft> {
+  const form = new FormData();
+  // The server works out the format from the bytes, so the name is only a label.
+  form.append("audio", recording, "diary-report");
+  const res = await fetch(`${API_BASE_URL}/api/projects/${projectId}/diary/voice`, {
+    method: "POST",
+    headers: authed(token),
+    body: form,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(body?.error?.message ?? `Voice entry failed: ${res.status}`);
+  }
+  const body = (await res.json()) as { data: { draft: DiaryVoiceDraft } };
+  return body.data.draft;
 }

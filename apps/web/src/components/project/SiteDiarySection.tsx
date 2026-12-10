@@ -16,6 +16,7 @@ import {
   LabourTrade,
   dhakaDateKey,
   dhakaDateLabel,
+  type DiaryVoiceDraft,
   type LabourCount,
   type MaterialUsed,
   type Project,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/apiSiteDiary";
 import { StatTile } from "@/components/admin/charts";
 import { DiaryDigestModal } from "@/components/project/DiaryDigestModal";
+import { VoiceDiaryButton } from "@/components/project/VoiceDiaryButton";
 import { imageAt } from "@/lib/imageUrl";
 import { surfaceClass } from "@/components/ui/surface";
 import { ListSkeleton } from "@/components/ui/Skeleton";
@@ -123,6 +125,8 @@ export function SiteDiarySection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<FormState>(blankForm);
+  // What the voice reader heard, shown beside the form so it can be checked.
+  const [heard, setHeard] = useState<DiaryVoiceDraft | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -156,6 +160,7 @@ export function SiteDiarySection({
 
   function openNew() {
     setForm(blankForm());
+    setHeard(null);
     setEditingId(null);
     setShowForm(true);
     setError(null);
@@ -171,6 +176,7 @@ export function SiteDiarySection({
       issues: entry.issues ?? "",
       photoUrls: entry.photoUrls,
     });
+    setHeard(null);
     setEditingId(entry.id);
     setShowForm(true);
     setError(null);
@@ -242,6 +248,28 @@ export function SiteDiarySection({
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * Adds a spoken report to the form. Nothing already typed is lost: text is
+   * added after it, a trade that was spoken takes the spoken headcount, and
+   * materials are added as new rows.
+   */
+  function applyVoiceDraft(draft: DiaryVoiceDraft) {
+    const join = (typed: string, spoken?: string) =>
+      !spoken ? typed : typed.trim() ? `${typed.trim()}\n${spoken}` : spoken;
+    setForm((f) => ({
+      ...f,
+      workDone: join(f.workDone, draft.workDone),
+      labour: [
+        ...f.labour.filter((row) => !draft.labour.some((l) => l.trade === row.trade)),
+        ...draft.labour,
+      ],
+      materials: [...f.materials, ...draft.materials],
+      equipment: join(f.equipment, draft.equipment),
+      issues: join(f.issues, draft.issues),
+    }));
+    setHeard(draft);
   }
 
   // --- form row editors ----------------------------------------------------
@@ -374,6 +402,19 @@ export function SiteDiarySection({
                   className={`${inputClass} mt-1`}
                 />
               </label>
+            )}
+
+            <VoiceDiaryButton token={token} projectId={project.id} onDraft={applyVoiceDraft} />
+            {heard && (
+              <div className="mt-3 rounded-xl border border-stone-200/80 bg-white/60 p-3 text-sm dark:border-white/10 dark:bg-white/5">
+                <p className="text-xs font-semibold text-stone-500 dark:text-slate-400">
+                  What was heard
+                  {heard.structured
+                    ? " — the fields below were filled from it. Check them before saving."
+                    : " — put into Work done as spoken. Add the headcount and materials below."}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap">{heard.transcript}</p>
+              </div>
             )}
 
             <label className="mt-3 block">

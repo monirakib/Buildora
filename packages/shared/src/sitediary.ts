@@ -202,3 +202,22 @@ export function weatherAdvisory(rainfallMm: number, windMaxKph: number): string 
   }
   return undefined;
 }
+
+/**
+ * A diary entry drafted from a spoken report (the voice site diary). Nothing
+ * is saved: the form is filled with it, and the supervisor edits and saves.
+ */
+export interface DiaryVoiceDraft {
+  /** What Whisper heard, word for word, so the supervisor can check it. */
+  transcript: string;
+  workDone: string;
+  labour: LabourCount[];
+  materials: MaterialUsed[];
+  equipment?: string;
+  issues?: string;
+  /**
+   * False when no model could sort the report into fields: the transcript is
+   * then put in "work done" as it was spoken.
+   */
+  structured: boolean;
+}

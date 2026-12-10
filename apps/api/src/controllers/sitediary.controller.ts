@@ -1,5 +1,6 @@
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { isValidObjectId, type HydratedDocument } from "mongoose";
+import multer from "multer";
 import { z } from "zod";
 import {
   LabourTrade,
@@ -26,6 +27,9 @@ import { getForecast, getWeatherForDate } from "../services/weather";
 import { notify, preview } from "../services/notifications";
 import { findProjectOr404 } from "./projects.controller";
 import { paging, toPage } from "../utils/paging";
+import { sniffAudioKind } from "../utils/fileType";
+import { isTranscriptionConfigured, transcribeAudio } from "../services/transcribe";
+import { draftDiaryFromTranscript } from "../services/voiceDiary";
 
 /**
  * The site diary: one entry per project per day, each stamped with the weather
@@ -572,6 +576,69 @@ Do not invent any number that is not above. Do not estimate a completion date.`;
     );
     return null;
   }
+}
+
+/**
+ * The voice recording is read in memory and never saved: only the text the
+ * supervisor then checks and saves ends up in the diary. 10 MB is several
+ * minutes of compressed speech; the browser stops recording well before that.
+ */
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+}).single("audio");
+
+/** Reads the recording, turning multer's "too big" into a readable 400. */
+export function readDiaryAudio(req: Request, res: Response, next: NextFunction) {
+  audioUpload(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: { message: "The recording must be 10 MB or less" } });
+    }
+    next();
+  });
+}
+
+/**
+ * POST /api/projects/:id/diary/voice — the voice site diary.
+ *
+ * The supervisor speaks the day's report (in Bangla, usually) instead of
+ * typing it on a phone at the site. Whisper writes down what was said, and a
+ * language model sorts it into the diary's fields. Nothing is saved here: the
+ * answer fills the form, and the supervisor corrects it and saves as usual.
+ */
+export async function draftDiaryFromVoice(req: Request, res: Response) {
+  const project = await findProjectOr404(req.params.id!, res);
+  if (!project) return;
+  if (!canAccessDiary(project, req.auth!)) {
+    return res.status(404).json({ error: { message: "Project not found" } });
+  }
+
+  if (!req.file) {
+    return res.status(400).json({ error: { message: "Attach a voice recording" } });
+  }
+  const kind = sniffAudioKind(req.file.buffer);
+  if (!kind) {
+    return res.status(400).json({ error: { message: "That file isn't a voice recording" } });
+  }
+  if (!isTranscriptionConfigured()) {
+    return res.status(503).json({ error: { message: "Voice entry isn't set up on this server" } });
+  }
+
+  let transcript: string;
+  try {
+    transcript = await transcribeAudio(req.file.buffer, kind, "bn");
+  } catch (err) {
+    return res.status(502).json({
+      error: { message: err instanceof Error ? err.message : "Couldn't read the recording" },
+    });
+  }
+  if (transcript.length < 3) {
+    return res
+      .status(422)
+      .json({ error: { message: "Nothing was heard in the recording. Try again, a bit closer" } });
+  }
+
+  return res.json({ data: { draft: await draftDiaryFromTranscript(transcript) } });
 }
 
 export { canAccessDiary };
