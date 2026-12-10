@@ -24,6 +24,7 @@ import { hasLiveDispute } from "./disputes.controller";
 import { isGeminiConfigured } from "../services/geminiVision";
 import { ledgerProblem, updateLedger } from "../services/ledgerIntegrity";
 import { isOwnUpload } from "../services/nidImage";
+import { hasQualityHold, heldStages } from "../services/qualityGate";
 import { checkClaimPhotos, MAX_CLAIM_PHOTOS } from "../services/sitePhotoCheck";
 import { notify } from "../services/notifications";
 import { refId } from "../utils/refId";
@@ -198,10 +199,16 @@ async function findMilestoneOr404(contractId: Types.ObjectId, milestoneId: unkno
 
 /** Reloads the schedule in build order, with inspectors populated. */
 async function loadSchedule(contractId: Types.ObjectId) {
-  const milestones = await Milestone.find({ buildContract: contractId })
-    .sort({ order: 1 })
-    .populate({ path: "inspections.inspector", select: "name username company" });
-  return milestones.map(toMilestoneDto);
+  const [milestones, held] = await Promise.all([
+    Milestone.find({ buildContract: contractId })
+      .sort({ order: 1 })
+      .populate({ path: "inspections.inspector", select: "name username company" }),
+    heldStages(contractId),
+  ]);
+  return milestones.map((m) => ({
+    ...toMilestoneDto(m),
+    qualityHold: held.has(m._id.toString()) || undefined,
+  }));
 }
 
 /**
@@ -668,6 +675,18 @@ export async function releaseMilestone(req: Request, res: Response) {
       error: {
         code: "DISPUTE_OPEN",
         message: "This tranche is frozen while the dispute on it is being reviewed",
+      },
+    });
+  }
+
+  // A failed concrete or steel test holds the money the same way, until the
+  // engineer writes down what was done about it (see quality.controller.ts).
+  if (await hasQualityHold(milestone._id)) {
+    return res.status(409).json({
+      error: {
+        code: "QUALITY_HOLD",
+        message:
+          "A quality test on this stage failed. The engineer has to add a note on it before the release",
       },
     });
   }

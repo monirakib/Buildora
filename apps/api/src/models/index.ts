@@ -58,6 +58,7 @@ import { Proposal } from "./Proposal";
 import { PriceRefreshRun } from "./PriceRefreshRun";
 import { PriceWatch } from "./PriceWatch";
 import { PushSubscription } from "./PushSubscription";
+import { QualityTest } from "./QualityTest";
 import { RateComposition } from "./RateComposition";
 import { Review } from "./Review";
 import { Rfq } from "./Rfq";
@@ -121,6 +122,7 @@ export const allModels = [
   PriceRefreshRun,
   PriceWatch,
   PushSubscription,
+  QualityTest,
   RateComposition,
   Review,
   Rfq,

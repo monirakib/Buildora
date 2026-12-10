@@ -536,6 +536,18 @@ export enum RfqStatus {
   CANCELLED = "CANCELLED",
 }
 
+/** The site tests the engineer records in the quality logbook. */
+export enum QualityTestKind {
+  /** Workability of fresh concrete, measured on site before the pour. */
+  SLUMP = "SLUMP",
+  /** Crushing strength of specimens at 7 days: an early warning. */
+  STRENGTH_7 = "STRENGTH_7",
+  /** Crushing strength at 28 days: the acceptance test. */
+  STRENGTH_28 = "STRENGTH_28",
+  /** Concrete cover over the reinforcement, measured before the pour. */
+  REBAR_COVER = "REBAR_COVER",
+}
+
 export enum QuoteStatus {
   SUBMITTED = "SUBMITTED",
   ACCEPTED = "ACCEPTED",

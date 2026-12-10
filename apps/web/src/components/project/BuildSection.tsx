@@ -26,6 +26,7 @@ import {
 } from "@/lib/apiBuild";
 import { ClaimForm, PhotoCheckPanel } from "@/components/project/ClaimPhotos";
 import { ScheduleOutlookPanel } from "@/components/project/ScheduleOutlook";
+import { QualityLog } from "@/components/project/QualityLog";
 import { imageAt } from "@/lib/imageUrl";
 import { surfaceClass } from "@/components/ui/surface";
 import { LoadError } from "@/components/ui/LoadError";
@@ -415,8 +416,16 @@ export function BuildSection({
                     </>
                   )}
 
+                  {/* A failed quality test holds the money, whoever is looking. */}
+                  {m.qualityHold && (
+                    <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                      Payment held: a quality test on this stage failed and the engineer hasn&apos;t
+                      noted what was done about it yet.
+                    </p>
+                  )}
+
                   {/* Owner releases after a pass. */}
-                  {isClient && m.status === MilestoneStatus.INSPECTION_PASSED && (
+                  {isClient && m.status === MilestoneStatus.INSPECTION_PASSED && !m.qualityHold && (
                     <button
                       type="button"
                       disabled={busy}
@@ -463,6 +472,14 @@ export function BuildSection({
             );
           })}
         </ul>
+
+        <QualityLog
+          token={token}
+          contractId={contract.id}
+          milestones={milestones}
+          isEngineer={isEngineer}
+          onChanged={() => void load()}
+        />
       </div>
     </section>
   );

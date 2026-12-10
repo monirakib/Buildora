@@ -16,6 +16,11 @@ import {
   withdrawChangeOrder,
 } from "../controllers/changeorders.controller";
 import { getScheduleOutlook } from "../controllers/outlook.controller";
+import {
+  listQualityTests,
+  recordQualityTest,
+  resolveQualityTest,
+} from "../controllers/quality.controller";
 import { aiInlineLimit } from "../middleware/aiRateLimit";
 import { requireAuth } from "../middleware/auth";
 import { requireVerified } from "../middleware/verified";
@@ -30,6 +35,11 @@ buildRouter.get("/inspection-templates", listInspectionTemplates);
 
 // The timeline, projected handover and rain warnings. Read-only.
 buildRouter.get("/:id/outlook", getScheduleOutlook);
+
+// The concrete and steel quality logbook. A failed test holds the stage's tranche.
+buildRouter.get("/:id/quality", listQualityTests);
+buildRouter.post("/:id/quality", requireVerified, recordQualityTest);
+buildRouter.post("/:id/quality/:testId/resolve", requireVerified, resolveQualityTest);
 
 // One milestone's journey: funded by the owner, claimed by the contractor,
 // inspected by the engineer, released by the owner. Every step of that chain

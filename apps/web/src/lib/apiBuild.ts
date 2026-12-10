@@ -3,6 +3,8 @@ import type {
   InspectionTemplate,
   InspectionVerdict,
   Milestone,
+  QualityTest,
+  QualityTestInput,
   ScheduleOutlook,
 } from "@buildora/shared";
 import { request } from "./api";
@@ -162,4 +164,41 @@ export async function getScheduleOutlook(
     { headers: authed(token) }
   );
   return res.data.outlook;
+}
+
+/** GET /api/build/:id/quality — the build's quality logbook, newest first. */
+export async function listQualityTests(token: string, contractId: string): Promise<QualityTest[]> {
+  const res = await request<{ data: { tests: QualityTest[] } }>(
+    `/api/build/${contractId}/quality`,
+    { headers: authed(token) }
+  );
+  return res.data.tests;
+}
+
+/** POST /api/build/:id/quality — the engineer records a test. */
+export async function recordQualityTest(
+  token: string,
+  contractId: string,
+  input: QualityTestInput
+): Promise<QualityTest> {
+  const res = await request<{ data: { test: QualityTest } }>(`/api/build/${contractId}/quality`, {
+    method: "POST",
+    headers: authed(token),
+    body: JSON.stringify(input),
+  });
+  return res.data.test;
+}
+
+/** POST /api/build/:id/quality/:testId/resolve — the engineer's note on a failed test. */
+export async function resolveQualityTest(
+  token: string,
+  contractId: string,
+  testId: string,
+  note: string
+): Promise<QualityTest> {
+  const res = await request<{ data: { test: QualityTest } }>(
+    `/api/build/${contractId}/quality/${testId}/resolve`,
+    { method: "POST", headers: authed(token), body: JSON.stringify({ note }) }
+  );
+  return res.data.test;
 }

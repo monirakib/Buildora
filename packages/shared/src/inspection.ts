@@ -45,6 +45,11 @@ export interface Milestone {
   releasedAmountBdt?: number;
   /** Every inspection this milestone has had, newest last. */
   inspections: Inspection[];
+  /**
+   * A quality test on this stage failed and the engineer hasn't yet written
+   * what was done about it. The tranche can't be released until they do.
+   */
+  qualityHold?: boolean;
   createdAt: string;
   updatedAt: string;
 }
