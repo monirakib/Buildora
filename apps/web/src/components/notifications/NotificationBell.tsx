@@ -16,6 +16,7 @@ import {
   Megaphone,
   MessageSquare,
   PhoneMissed,
+  Receipt,
   ShieldCheck,
   ShoppingCart,
   Trash2,
@@ -104,6 +105,10 @@ const TYPE_STYLES: Record<
   [NotificationType.PRICE_ALERT]: {
     icon: TrendingUp,
     tone: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  },
+  [NotificationType.RFQ]: {
+    icon: Receipt,
+    tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
   },
 };
 

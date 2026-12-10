@@ -16,6 +16,7 @@ import {
   Megaphone,
   MessageSquare,
   PhoneMissed,
+  Receipt,
   ShieldCheck,
   ShoppingCart,
   TrendingUp,
@@ -78,6 +79,7 @@ const activityIcon: Record<NotificationType, React.ComponentType<{ className?: s
   [NotificationType.PROMOTION]: Megaphone,
   [NotificationType.SYSTEM]: Info,
   [NotificationType.PRICE_ALERT]: TrendingUp,
+  [NotificationType.RFQ]: Receipt,
 };
 
 /** The quiet links at the foot of the page, per role. */

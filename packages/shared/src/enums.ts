@@ -522,6 +522,25 @@ export enum NotificationType {
   SYSTEM = "SYSTEM",
   /** A material you watch moved by more than the share you chose. */
   PRICE_ALERT = "PRICE_ALERT",
+  /** A request for quotes reached you, a quote came in, or one was accepted. */
+  RFQ = "RFQ",
+}
+
+/** A buyer's request for quotes on a list of materials. */
+export enum RfqStatus {
+  /** Taking quotes until the deadline; the quotes stay sealed until then. */
+  OPEN = "OPEN",
+  /** The buyer accepted a quote and its orders were placed. */
+  AWARDED = "AWARDED",
+  /** The buyer called it off. */
+  CANCELLED = "CANCELLED",
+}
+
+export enum QuoteStatus {
+  SUBMITTED = "SUBMITTED",
+  ACCEPTED = "ACCEPTED",
+  /** The buyer accepted someone else's quote. */
+  NOT_CHOSEN = "NOT_CHOSEN",
 }
 
 /**

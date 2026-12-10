@@ -172,6 +172,11 @@ export default function MarketplacePage() {
                     Price watch
                   </Link>
                 )}
+                {(isLandOwner || isSeller) && (
+                  <Link href="/marketplace/rfq" className="btn-secondary px-5 py-2.5 text-sm">
+                    Requests for quotes
+                  </Link>
+                )}
                 {isSeller ? (
                   <Link href="/marketplace/sell" className="btn-primary px-6 py-2.5 text-sm">
                     Manage my listings

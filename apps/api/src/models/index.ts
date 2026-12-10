@@ -60,6 +60,8 @@ import { PriceWatch } from "./PriceWatch";
 import { PushSubscription } from "./PushSubscription";
 import { RateComposition } from "./RateComposition";
 import { Review } from "./Review";
+import { Rfq } from "./Rfq";
+import { RfqQuote } from "./RfqQuote";
 import { RuleChunk } from "./RuleChunk";
 import { RuleDocument } from "./RuleDocument";
 import { Session } from "./Session";
@@ -121,6 +123,8 @@ export const allModels = [
   PushSubscription,
   RateComposition,
   Review,
+  Rfq,
+  RfqQuote,
   RuleChunk,
   RuleDocument,
   Session,
