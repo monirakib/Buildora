@@ -22,7 +22,11 @@ services:
     # pnpm workspaces: install from the repo root so the lockfile and the
     # `@buildora/shared` link resolve, then build only the API. tsup bundles
     # the shared package in (it ships raw TS), so nothing else needs building.
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @buildora/api build
+    #
+    # No `corepack enable` here: Render's build image already provides pnpm at
+    # /usr/bin/pnpm on a read-only filesystem, and corepack fails trying to
+    # replace it ("EROFS: read-only file system, unlink '/usr/bin/pnpm'").
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @buildora/api... build
     startCommand: pnpm --filter @buildora/api start
 
     # Render restarts the service if this stops answering. It is also the URL

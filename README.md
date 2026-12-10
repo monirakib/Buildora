@@ -143,9 +143,14 @@ The web app runs as a Render **Web Service** (Node runtime) on the same
 repository. Set it up with the repo root as its root directory and these commands:
 
 ```
-build:  corepack enable && pnpm install --frozen-lockfile && pnpm --filter @buildora/web build
+build:  pnpm install --frozen-lockfile && pnpm --filter @buildora/web... build
 start:  pnpm --filter @buildora/web start
 ```
+
+Leave `corepack enable` out of the build command (and the API's): Render's build
+image already provides pnpm on a read-only path, so `corepack enable` fails there
+with `EROFS: read-only file system, unlink '/usr/bin/pnpm'` before anything is
+installed.
 
 Set `NEXT_PUBLIC_API_URL` to the API service's URL and `NEXT_PUBLIC_SITE_URL`
 to the site's own origin (link previews and the sitemap are read by crawlers on
