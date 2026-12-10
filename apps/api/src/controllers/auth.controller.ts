@@ -26,6 +26,7 @@ import {
   nudgeIfUnverified,
 } from "../services/emailVerification";
 import { consumePasswordReset, issuePasswordReset } from "../services/passwordReset";
+import { sameBrowser } from "../utils/userAgent";
 import { lookupIabMember } from "../services/iab";
 import { hashPassword, spendVerifyTime, verifyPassword } from "../services/password";
 import {
@@ -453,7 +454,7 @@ export async function refresh(req: Request, res: Response) {
 
   // A refresh is the one moment a device binding can be re-checked without a
   // live access token to go on.
-  if (session.userAgent && req.headers["user-agent"] !== session.userAgent) {
+  if (session.userAgent && !sameBrowser(req.headers["user-agent"], session.userAgent)) {
     await Session.updateOne({ _id: session._id }, { $set: { revokedAt: now } }).catch(() => null);
     clearRefreshCookie(res);
     return res.status(401).json({
