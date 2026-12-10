@@ -1,4 +1,4 @@
-import type { InspectionVerdict, MilestoneStatus } from "./enums";
+import type { InspectionVerdict, MilestoneStatus, PhotoCheckStatus, PhotoMatch } from "./enums";
 import type { UserRef } from "./types";
 
 /**
@@ -36,6 +36,10 @@ export interface Milestone {
   status: MilestoneStatus;
   /** Set when the contractor claims the work is finished. */
   claimedAt?: string;
+  /** Site photos the contractor attached to the latest claim. */
+  claimPhotoUrls: string[];
+  /** The AI pre-screen of those photos. Absent when no photos were attached. */
+  photoCheck?: SitePhotoCheck;
   releasedAt?: string;
   /** Net of commission — what the contractor actually received. */
   releasedAmountBdt?: number;
@@ -44,6 +48,34 @@ export interface Milestone {
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * An AI reading of the claim photos, shown to the engineer as a pre-screen.
+ *
+ * It is advice, never a decision: the engineer still inspects and signs, and
+ * nothing about the release depends on it.
+ */
+export interface SitePhotoCheck {
+  status: PhotoCheckStatus;
+  /** The stage the photos appear to show, in a few words. */
+  stageSeen?: string;
+  /** Whether that is the stage the contractor claimed is finished. */
+  matchesClaim?: PhotoMatch;
+  /** One or two sentences on what is visible and why it does or doesn't match. */
+  reason?: string;
+  /** Visible safety hazards, each a short phrase. Empty when none were seen. */
+  hazards: string[];
+  /** Why the check failed, when it did. */
+  error?: string;
+  /** When the check last started (while PENDING) or finished. */
+  checkedAt?: string;
+}
+
+/**
+ * A check still PENDING after this long has stalled (the server restarted
+ * mid-check, say). It can then be run again, and the page offers to.
+ */
+export const PHOTO_CHECK_STALE_MS = 2 * 60_000;
 
 /** One checklist line an engineer ticks during an inspection. */
 export interface ChecklistResult {

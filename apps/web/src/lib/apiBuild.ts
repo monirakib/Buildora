@@ -66,14 +66,31 @@ export async function fundMilestone(
   return res.data;
 }
 
-/** The contractor says a stage is finished and wants it inspected. */
+/**
+ * The contractor says a stage is finished and wants it inspected. Site photos
+ * are optional; when attached, the server runs an AI pre-screen of them.
+ */
 export async function claimMilestone(
+  token: string,
+  contractId: string,
+  milestoneId: string,
+  photoUrls: string[] = []
+): Promise<Milestone[]> {
+  const res = await request<{ data: { milestones: Milestone[] } }>(
+    `/api/build/${contractId}/milestones/${milestoneId}/claim`,
+    { method: "POST", headers: authed(token), body: JSON.stringify({ photoUrls }) }
+  );
+  return res.data.milestones;
+}
+
+/** Runs the photo pre-screen again, after a failed attempt. */
+export async function recheckClaimPhotos(
   token: string,
   contractId: string,
   milestoneId: string
 ): Promise<Milestone[]> {
   const res = await request<{ data: { milestones: Milestone[] } }>(
-    `/api/build/${contractId}/milestones/${milestoneId}/claim`,
+    `/api/build/${contractId}/milestones/${milestoneId}/photo-check`,
     { method: "POST", headers: authed(token) }
   );
   return res.data.milestones;

@@ -5,6 +5,7 @@ import {
   inspectMilestone,
   listInspectionTemplates,
   listMyBuildContracts,
+  recheckClaimPhotos,
   releaseMilestone,
   updateMilestone,
 } from "../controllers/build.controller";
@@ -14,6 +15,7 @@ import {
   proposeChangeOrder,
   withdrawChangeOrder,
 } from "../controllers/changeorders.controller";
+import { aiInlineLimit } from "../middleware/aiRateLimit";
 import { requireAuth } from "../middleware/auth";
 import { requireVerified } from "../middleware/verified";
 
@@ -34,6 +36,14 @@ buildRouter.post("/:id/milestones/:milestoneId/claim", requireVerified, claimMil
 buildRouter.post("/:id/milestones/:milestoneId/inspect", requireVerified, inspectMilestone);
 buildRouter.post("/:id/milestones/:milestoneId/release", requireVerified, releaseMilestone);
 buildRouter.patch("/:id/milestones/:milestoneId", requireVerified, updateMilestone);
+// Re-runs the AI look at a claim's photos. Each run spends model quota, so it
+// shares the per-user ceiling of the other one-button AI helpers.
+buildRouter.post(
+  "/:id/milestones/:milestoneId/photo-check",
+  requireVerified,
+  aiInlineLimit,
+  recheckClaimPhotos
+);
 
 // ---- Variations ----
 // Change orders hang off the build contract because that's what they change.

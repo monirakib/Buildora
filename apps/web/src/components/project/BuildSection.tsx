@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, MapPin, XCircle } from "lucide-react";
 import {
   InspectionVerdict,
   MilestoneStatus,
   PaymentPurpose,
+  PhotoCheckStatus,
   type BuildContract,
   type InspectionTemplate,
   type Milestone,
@@ -20,8 +21,10 @@ import {
   getProjectBuild,
   inspectMilestone,
   listInspectionTemplates,
+  recheckClaimPhotos,
   releaseMilestone,
 } from "@/lib/apiBuild";
+import { ClaimForm, PhotoCheckPanel } from "@/components/project/ClaimPhotos";
 import { imageAt } from "@/lib/imageUrl";
 import { surfaceClass } from "@/components/ui/surface";
 import { LoadError } from "@/components/ui/LoadError";
@@ -101,6 +104,24 @@ export function BuildSection({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The photo check runs on the server after a claim and takes a few seconds.
+  // While one is pending, reload every few seconds to pick up the answer, but
+  // give up after about two minutes so a stalled check doesn't poll forever.
+  const polls = useRef(0);
+  const checking = milestones.some((m) => m.photoCheck?.status === PhotoCheckStatus.PENDING);
+  useEffect(() => {
+    if (!checking) {
+      polls.current = 0;
+      return;
+    }
+    if (polls.current >= 30) return;
+    const timer = setTimeout(() => {
+      polls.current += 1;
+      void load();
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [checking, milestones, load]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -212,6 +233,21 @@ export function BuildSection({
                     {statusLabels[m.status]}
                   </span>
                 </div>
+
+                {/* The claim's photos and their AI pre-screen. Hidden while the
+                    stage is back with the contractor, when they belong to an
+                    earlier claim. */}
+                {m.status !== MilestoneStatus.PENDING && m.status !== MilestoneStatus.FUNDED && (
+                  <PhotoCheckPanel
+                    milestone={m}
+                    canRetry={
+                      (isContractor || isEngineer) &&
+                      m.status === MilestoneStatus.AWAITING_INSPECTION
+                    }
+                    busy={busy}
+                    onRetry={() => run(() => recheckClaimPhotos(token, contract.id, m.id))}
+                  />
+                )}
 
                 {/* Inspection history */}
                 {m.inspections.length > 0 && (
@@ -333,14 +369,13 @@ export function BuildSection({
 
                   {/* Contractor says it's done. */}
                   {isContractor && m.status === MilestoneStatus.FUNDED && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => run(() => claimMilestone(token, contract.id, m.id))}
-                      className="rounded-full btn-primary px-5 py-2 text-xs disabled:opacity-60"
-                    >
-                      Mark complete & request inspection
-                    </button>
+                    <ClaimForm
+                      token={token}
+                      busy={busy}
+                      onClaim={(photoUrls) =>
+                        run(() => claimMilestone(token, contract.id, m.id, photoUrls))
+                      }
+                    />
                   )}
 
                   {/* Engineer inspects. */}

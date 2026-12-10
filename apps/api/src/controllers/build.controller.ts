@@ -8,6 +8,8 @@ import {
   NotificationType,
   PaymentKind,
   PaymentMethod,
+  PHOTO_CHECK_STALE_MS,
+  PhotoCheckStatus,
   ProjectStatus,
   UserRole,
   type BuildContract as BuildContractDto,
@@ -19,7 +21,10 @@ import { InspectionTemplate } from "../models/InspectionTemplate";
 import { Milestone, type InspectionDoc, type MilestoneDoc } from "../models/Milestone";
 import { Project, type ProjectDoc } from "../models/Project";
 import { hasLiveDispute } from "./disputes.controller";
+import { isGeminiConfigured } from "../services/geminiVision";
 import { ledgerProblem, updateLedger } from "../services/ledgerIntegrity";
+import { isOwnUpload } from "../services/nidImage";
+import { checkClaimPhotos, MAX_CLAIM_PHOTOS } from "../services/sitePhotoCheck";
 import { notify } from "../services/notifications";
 import { refId } from "../utils/refId";
 import { findProjectOr404 } from "./projects.controller";
@@ -85,6 +90,18 @@ function toMilestoneDto(doc: HydratedDocument<MilestoneDoc>): MilestoneDto {
     targetDate: doc.targetDate?.toISOString(),
     status: doc.status,
     claimedAt: doc.claimedAt?.toISOString(),
+    claimPhotoUrls: doc.claimPhotoUrls ?? [],
+    photoCheck: doc.photoCheck
+      ? {
+          status: doc.photoCheck.status,
+          stageSeen: doc.photoCheck.stageSeen,
+          matchesClaim: doc.photoCheck.matchesClaim,
+          reason: doc.photoCheck.reason,
+          hazards: [...doc.photoCheck.hazards],
+          error: doc.photoCheck.error,
+          checkedAt: doc.photoCheck.checkedAt?.toISOString(),
+        }
+      : undefined,
     releasedAt: doc.releasedAt?.toISOString(),
     releasedAmountBdt: doc.releasedAmountBdt,
     inspections: doc.inspections.map((i) => toInspectionDto(i, id)),
@@ -353,7 +370,20 @@ export async function applyMilestoneFunding(
   return updated;
 }
 
-/** POST /api/build/:id/milestones/:milestoneId/claim — contractor says it's done. */
+const claimSchema = z.object({
+  photoUrls: z
+    .array(z.url("Each photo must be a valid link"))
+    .max(MAX_CLAIM_PHOTOS, `Attach at most ${MAX_CLAIM_PHOTOS} photos`)
+    .default([]),
+});
+
+/**
+ * POST /api/build/:id/milestones/:milestoneId/claim — contractor says it's done.
+ *
+ * Site photos are optional. When there are some, an AI pre-screen of them
+ * starts after the reply (see services/sitePhotoCheck.ts), so the claim itself
+ * is never slowed down or blocked by the photo reader.
+ */
 export async function claimMilestone(req: Request, res: Response) {
   const contract = await findContractOr404(req.params.id, res);
   if (!contract) return;
@@ -361,6 +391,22 @@ export async function claimMilestone(req: Request, res: Response) {
     return res
       .status(403)
       .json({ error: { message: "Only the contractor can mark a stage complete" } });
+  }
+
+  const parsed = claimSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res
+      .status(400)
+      .json({ error: { message: parsed.error.issues[0]?.message ?? "Invalid photos" } });
+  }
+  const photoUrls = parsed.data.photoUrls;
+  // Only photos this contractor uploaded. That stops a claim borrowing someone
+  // else's pictures, and means the server only ever downloads from our own
+  // Cloudinary folder, never from an address somebody typed.
+  if (photoUrls.some((url) => !isOwnUpload(url, req.auth!.sub))) {
+    return res
+      .status(400)
+      .json({ error: { message: "Attach photos you uploaded here, not links from elsewhere" } });
   }
 
   const milestone = await findMilestoneOr404(contract._id, req.params.milestoneId, res);
@@ -381,7 +427,19 @@ export async function claimMilestone(req: Request, res: Response) {
 
   milestone.status = MilestoneStatus.AWAITING_INSPECTION;
   milestone.claimedAt = new Date();
+  // A new claim replaces the previous claim's photos and their check.
+  milestone.claimPhotoUrls = photoUrls;
+  const willCheck = photoUrls.length > 0 && isGeminiConfigured();
+  milestone.photoCheck = willCheck
+    ? { status: PhotoCheckStatus.PENDING, hazards: [], checkedAt: new Date() }
+    : undefined;
   await milestone.save();
+
+  if (willCheck) {
+    void checkClaimPhotos(milestone._id, milestone.claimedAt).catch((err) =>
+      console.error("[photo-check] failed:", err)
+    );
+  }
 
   // The engineer is the one who has to act next; the owner is told so nothing
   // happens on their project without them knowing.
@@ -395,6 +453,62 @@ export async function claimMilestone(req: Request, res: Response) {
       actorId: req.auth!.sub,
     });
   }
+
+  return res.json({ data: { milestones: await loadSchedule(contract._id) } });
+}
+
+/**
+ * POST /api/build/:id/milestones/:milestoneId/photo-check — run the photo
+ * pre-screen again, for when the first attempt failed (the reader was busy or
+ * unreachable). Open to the contractor and the engineer while the stage is
+ * waiting for inspection.
+ */
+export async function recheckClaimPhotos(req: Request, res: Response) {
+  const contract = await findContractOr404(req.params.id, res);
+  if (!contract) return;
+  const me = req.auth!.sub;
+  const isParty =
+    refId(contract.contractor) === me || (contract.engineer && refId(contract.engineer) === me);
+  if (!isParty) {
+    return res.status(403).json({
+      error: { message: "Only the contractor or the engineer can re-run the photo check" },
+    });
+  }
+
+  const milestone = await findMilestoneOr404(contract._id, req.params.milestoneId, res);
+  if (!milestone) return;
+  if (milestone.status !== MilestoneStatus.AWAITING_INSPECTION || !milestone.claimedAt) {
+    return res.status(409).json({ error: { message: "This stage isn't waiting for inspection" } });
+  }
+  if (milestone.claimPhotoUrls.length === 0) {
+    return res.status(409).json({ error: { message: "No photos were attached to this claim" } });
+  }
+  if (!isGeminiConfigured()) {
+    return res.status(503).json({ error: { message: "The photo reader isn't configured" } });
+  }
+  // A check that is genuinely running is left alone; one that has sat in
+  // PENDING for minutes has stalled and may be started again.
+  const startedAt = milestone.photoCheck?.checkedAt?.getTime() ?? 0;
+  if (
+    milestone.photoCheck?.status === PhotoCheckStatus.PENDING &&
+    Date.now() - startedAt < PHOTO_CHECK_STALE_MS
+  ) {
+    return res.status(409).json({ error: { message: "The photos are already being checked" } });
+  }
+
+  // Marked pending first with a plain update (not part of the money seal), then
+  // checked after the reply, exactly as on the first claim.
+  await Milestone.updateOne(
+    { _id: milestone._id, claimedAt: milestone.claimedAt },
+    {
+      $set: {
+        photoCheck: { status: PhotoCheckStatus.PENDING, hazards: [], checkedAt: new Date() },
+      },
+    }
+  );
+  void checkClaimPhotos(milestone._id, milestone.claimedAt).catch((err) =>
+    console.error("[photo-check] failed:", err)
+  );
 
   return res.json({ data: { milestones: await loadSchedule(contract._id) } });
 }

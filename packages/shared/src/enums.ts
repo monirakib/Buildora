@@ -268,6 +268,24 @@ export enum MilestoneStatus {
   RELEASED = "RELEASED",
 }
 
+/** Where the AI look at a stage's claim photos has got to. */
+export enum PhotoCheckStatus {
+  /** Photos were attached and the check is running. */
+  PENDING = "PENDING",
+  /** The check finished and its findings are stored. */
+  DONE = "DONE",
+  /** The photo reader couldn't be reached or gave no usable answer. */
+  FAILED = "FAILED",
+}
+
+/** Whether the claim photos show the stage the contractor says is finished. */
+export enum PhotoMatch {
+  YES = "YES",
+  NO = "NO",
+  /** The photos don't show enough to tell. */
+  UNCLEAR = "UNCLEAR",
+}
+
 /** An engineer's verdict on a milestone inspection. */
 export enum InspectionVerdict {
   PASS = "PASS",
