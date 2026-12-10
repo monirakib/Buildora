@@ -102,6 +102,9 @@ importers:
       mongodb-memory-server-core:
         specifier: ^11.4.0
         version: 11.4.0(bare-buffer@3.7.4)
+      socket.io-client:
+        specifier: ^4.8.1
+        version: 4.8.3
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.26)(tsx@4.22.5)(typescript@5.9.3)

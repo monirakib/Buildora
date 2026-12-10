@@ -19,5 +19,11 @@ export default defineConfig({
     /* Each file gets a clean module registry, so a service that memoises
        something at module scope can't leak it into the next file. */
     isolate: true,
+    /* Every integration file starts its own MongoDB, and a laptop that starts
+       more than two at once can refuse the connections (ECONNREFUSED), which
+       looks like a real failure. Two at a time keeps runs repeatable. */
+    maxWorkers: 2,
+    /* The first request in a file can wait on that database starting up. */
+    testTimeout: 15_000,
   },
 });

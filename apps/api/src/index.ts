@@ -5,6 +5,14 @@ import { connectDb } from "./db/mongoose";
 import { attachSignaling } from "./realtime/signaling";
 import { startPriceCron } from "./services/priceCron";
 
+// A promise that fails with nobody waiting on it would otherwise end the whole
+// process (Node's default since version 15), taking every signed-in user's
+// connection down with it. Log it with its stack and keep serving; the request
+// or event that caused it is already lost, but the other users should not be.
+process.on("unhandledRejection", (reason) => {
+  console.error("[api] Unhandled promise rejection:", reason);
+});
+
 async function main() {
   await connectDb();
   const app = createApp();
