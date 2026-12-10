@@ -20,7 +20,7 @@ engineer-signed inspections — all in one place.
 | Realtime | Socket.IO (messaging, notifications, WebRTC)   |
 | Shared   | `@buildora/shared` — types, enums, constants   |
 | Monorepo | pnpm workspaces + Turborepo                    |
-| CI       | GitHub Actions (typecheck + build)             |
+| CI       | GitHub Actions (typecheck, tests, build)       |
 
 ## Structure
 
@@ -128,22 +128,30 @@ folder's path. It uses a temporary database, never the real one.
 
 ## Deployment
 
-Two halves, on two free tiers.
+Two services, both on Render's free tier.
 
-| Part       | Host   | Config                                   |
-| ---------- | ------ | ---------------------------------------- |
-| `apps/api` | Render | [`render.yaml`](render.yaml) — Blueprint |
-| `apps/web` | Vercel | Project root directory `apps/web`        |
+| Part       | Service        | Config                                           |
+| ---------- | -------------- | ------------------------------------------------ |
+| `apps/api` | `buildora-api` | [`render.yaml`](render.yaml) — Blueprint         |
+| `apps/web` | `buildora-web` | Render dashboard (not recorded in `render.yaml`) |
 
 The API is not serverless on purpose: it holds Socket.IO connections for
 messaging, notifications and call signalling, which a per-request runtime would
 drop between requests.
 
-For Vercel, set the project's **Root Directory** to `apps/web` and leave the
-build settings on auto-detect — Vercel handles the pnpm workspace from there.
-Set `NEXT_PUBLIC_API_URL` to the Render service's URL and `NEXT_PUBLIC_SITE_URL`
+The web app runs as a Render **Web Service** (Node runtime) on the same
+repository. Set it up with the repo root as its root directory and these commands:
+
+```
+build:  corepack enable && pnpm install --frozen-lockfile && pnpm --filter @buildora/web build
+start:  pnpm --filter @buildora/web start
+```
+
+Set `NEXT_PUBLIC_API_URL` to the API service's URL and `NEXT_PUBLIC_SITE_URL`
 to the site's own origin (link previews and the sitemap are read by crawlers on
-other machines, so a relative URL is no use to them).
+other machines, so a relative URL is no use to them). Both are read when the app
+is **built**, so changing either needs a redeploy, not just a restart. In the
+API's settings, `CORS_ORIGIN` and `WEB_BASE_URL` must be that same web origin.
 
 On Render's free tier the instance spins down after about fifteen minutes of no
 traffic, so the API's in-process weekly cron for the price refresh will almost
@@ -204,6 +212,8 @@ them. All data is real — read and written to MongoDB; nothing is mocked.
 | ----------------------- | --------------------------------------------- | ---------- |
 | Cloudinary              | Image, document and 3D model uploads          | yes        |
 | SSLCommerz              | Payment gateway (sandbox)                     | yes        |
+| Resend / SMTP           | Email: confirmations, resets, notices         | yes        |
+| Web Push (VAPID)        | Browser notifications                         | yes        |
 | Google Gemini           | NID card OCR, rule search, assistant fallback | yes        |
 | Groq                    | In-app assistant, site diary digest (primary) | yes        |
 | OpenRouteService        | Delivery ETA and road route to the build site | yes        |

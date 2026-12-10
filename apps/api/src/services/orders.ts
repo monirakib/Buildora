@@ -5,6 +5,7 @@ import type { ProductDoc } from "../models/Product";
 import { Project } from "../models/Project";
 import { User } from "../models/User";
 import { notify } from "./notifications";
+import { releaseStock, reserveStock, tracksStock } from "./stock";
 import { routeBetween } from "./routing";
 import type { HydratedDocument } from "mongoose";
 
@@ -60,28 +61,40 @@ export async function placeOrderFor(input: PlaceOrderInput) {
   // to a plot doesn't change.
   const route = projectId ? await routeForOrder(projectId, buyerId, product.seller) : null;
 
-  const doc = await MarketOrder.create({
-    buyer: buyerId,
-    seller: product.seller,
-    product: product._id,
-    productSnapshot: {
-      name: product.name,
-      brand: product.brand,
-      unit: product.unit,
-      priceBdt: product.priceBdt,
-    },
-    quantity,
-    totalBdt: product.priceBdt * quantity,
-    deliveryAddress,
-    phone,
-    note,
-    project: route ? projectId : undefined,
-    deliveryDistanceKm: route?.distanceKm,
-    deliveryDurationMin: route?.durationMin,
-    // The timeline starts the moment the order does, so "placed at" is a
-    // recorded event rather than something inferred from createdAt.
-    timeline: [{ status: OrderStatus.PLACED, at: new Date() }],
-  });
+  // Take the units off the shelf before the order exists, so a refusal leaves
+  // nothing behind. If saving the order then fails, they are put back.
+  const holdsStock = tracksStock(product);
+  if (holdsStock) await reserveStock(product, quantity);
+
+  let doc;
+  try {
+    doc = await MarketOrder.create({
+      buyer: buyerId,
+      seller: product.seller,
+      product: product._id,
+      productSnapshot: {
+        name: product.name,
+        brand: product.brand,
+        unit: product.unit,
+        priceBdt: product.priceBdt,
+      },
+      quantity,
+      totalBdt: product.priceBdt * quantity,
+      deliveryAddress,
+      phone,
+      note,
+      project: route ? projectId : undefined,
+      deliveryDistanceKm: route?.distanceKm,
+      deliveryDurationMin: route?.durationMin,
+      // The timeline starts the moment the order does, so "placed at" is a
+      // recorded event rather than something inferred from createdAt.
+      timeline: [{ status: OrderStatus.PLACED, at: new Date() }],
+      stockHeld: holdsStock || undefined,
+    });
+  } catch (err) {
+    if (holdsStock) await releaseStock(product._id, quantity);
+    throw err;
+  }
   await doc.populate([
     { path: "buyer", select: "name phone" },
     { path: "seller", select: "name profile.company" },

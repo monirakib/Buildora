@@ -14,6 +14,12 @@ export interface ProductDoc {
   unit: string;
   priceBdt: number;
   imageUrl?: string;
+  /**
+   * Units on hand. Absent means the seller isn't counting, and orders are
+   * unlimited. Zero means sold out. Only ever changed by an atomic update in
+   * services/stock.ts (orders, cancellations) or by the seller editing it.
+   */
+  stock?: number;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -35,6 +41,7 @@ const productSchema = new Schema<ProductDoc>(
     unit: { type: String, required: true, trim: true, maxlength: 30 },
     priceBdt: { type: Number, required: true, min: 1 },
     imageUrl: { type: String, trim: true },
+    stock: { type: Number, min: 0 },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

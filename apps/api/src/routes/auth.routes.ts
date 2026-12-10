@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   changeEmail,
   changePassword,
+  forgotPassword,
   jwks,
   listSessions,
   login,
@@ -15,6 +16,7 @@ import {
   updateAccount,
   updateProfile,
   verifyEmail,
+  resetPassword,
 } from "../controllers/auth.controller";
 import { checkIabMembership } from "../controllers/verification.controller";
 import { requireAuth } from "../middleware/auth";
@@ -109,6 +111,22 @@ authRouter.post(
   requireAuth,
   rateLimit({ windowMs: 60_000, max: 5, message: "Too many requests, wait a minute" }),
   sendVerificationEmail
+);
+// Forgotten password. Both are open to anyone, because the person asking has
+// lost the only thing that would sign them in. The first answers the same way
+// for every account and sends the mail afterwards; the second is the link's
+// token plus the new password.
+authRouter.post(
+  "/forgot-password",
+  // Keyed by address, and a lab full of students shares one, so not too tight:
+  // the real brake is the one-link-a-minute wait owed per account.
+  rateLimit({ windowMs: 60_000, max: 10, message: "Too many requests, wait a minute" }),
+  forgotPassword
+);
+authRouter.post(
+  "/reset-password",
+  rateLimit({ windowMs: 60_000, max: 20, message: "Too many attempts, wait a minute" }),
+  resetPassword
 );
 authRouter.post("/change-password", requireAuth, changePassword);
 

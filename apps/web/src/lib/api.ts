@@ -297,6 +297,29 @@ export async function verifyEmail(
 }
 
 /**
+ * POST /api/auth/forgot-password — ask for a reset link by email or username.
+ * The API answers the same way whether or not an account matched, so a success
+ * here only means "if that account exists, a mail is on its way".
+ */
+export async function requestPasswordReset(identifier: string): Promise<void> {
+  await request<{ data: { ok: true } }>("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ identifier }),
+  });
+}
+
+/**
+ * POST /api/auth/reset-password — choose a new password using the token from the
+ * mailed link. Every login on the account is ended server-side.
+ */
+export async function resetPassword(resetToken: string, newPassword: string): Promise<void> {
+  await request<{ data: { ok: true } }>("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token: resetToken, newPassword }),
+  });
+}
+
+/**
  * POST /api/auth/change-password — set a new password. Signs out every other
  * session server-side; this one stays alive.
  */

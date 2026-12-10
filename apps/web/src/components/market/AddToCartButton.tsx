@@ -48,6 +48,10 @@ export function AddToCartButton({
   // the button renders for the signed-out case and becomes role-aware after.
   if (user && user.role !== UserRole.LAND_OWNER) return null;
 
+  // stock is 0 only when the seller counts units and none are left. A listing
+  // with no stock figure is never "sold out".
+  const soldOut = product.stock === 0;
+
   async function onClick() {
     if (!token || !user) {
       router.push("/auth");
@@ -76,10 +80,11 @@ export function AddToCartButton({
       success={added}
       successLabel="Added"
       icon={<ShoppingCart className="h-4 w-4" />}
-      aria-label={`${label}: ${product.name}`}
+      aria-label={`${soldOut ? "Sold out" : label}: ${product.name}`}
+      disabled={soldOut}
       {...rest}
     >
-      {label}
+      {soldOut ? "Sold out" : label}
     </Button>
   );
 }

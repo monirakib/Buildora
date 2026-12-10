@@ -1,5 +1,5 @@
 import { Schema, model, Types } from "mongoose";
-import { PaymentPurpose, PaymentSessionStatus } from "@buildora/shared";
+import { PaymentPurpose, PaymentSessionStatus, SettlementState } from "@buildora/shared";
 import { protectLedger, type LedgerProtected } from "../services/ledgerIntegrity";
 
 /**
@@ -41,6 +41,21 @@ export interface PaymentSessionDoc extends LedgerProtected {
   returnPath: string;
   /** Set the moment settlement runs. Nothing settles twice — see above. */
   appliedAt?: Date;
+  /**
+   * How applying the payment ended. `appliedAt` only says that settlement
+   * started; this says whether it worked. A payment that is PAID but never
+   * reaches APPLIED is one the customer paid for and did not receive, and the
+   * admin "needs attention" list is built from exactly that gap.
+   *
+   * Sessions created before this field existed simply don't have it stored, so
+   * the admin queries read the raw collection value rather than a hydrated
+   * default.
+   */
+  settlement?: SettlementState;
+  /** Why the payment needs a person (refund or error), or the supervisor's closing note. */
+  settlementNote?: string;
+  resolvedBy?: Types.ObjectId;
+  resolvedAt?: Date;
   paidAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -67,10 +82,21 @@ const paymentSessionSchema = new Schema<PaymentSessionDoc>(
     failReason: { type: String, trim: true, maxlength: 300 },
     returnPath: { type: String, required: true, trim: true },
     appliedAt: { type: Date },
+    settlement: {
+      type: String,
+      enum: Object.values(SettlementState),
+      default: SettlementState.PENDING,
+    },
+    settlementNote: { type: String, trim: true, maxlength: 500 },
+    resolvedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    resolvedAt: { type: Date },
     paidAt: { type: Date },
   },
   { timestamps: true }
 );
+
+// The admin "needs attention" list looks for sessions by how settlement ended.
+paymentSessionSchema.index({ settlement: 1, paidAt: 1 });
 
 /**
  * The gateway's side of the story. `appliedAt` is in here because it is the

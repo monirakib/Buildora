@@ -1,5 +1,6 @@
 import { Schema, model, Types, type HydratedDocument } from "mongoose";
 import { env } from "../config/env";
+import { sameBrowser } from "../utils/userAgent";
 
 /**
  * One login = one session document. The session id travels inside the JWT
@@ -129,11 +130,12 @@ export type TouchResult =
  *
  * **User-Agent is a hard binding, and an opt-in one.** A browser's User-Agent
  * does not change within a session, so a token arriving under a different one
- * is a token that has moved to another machine. That is what a stolen token
+ * is a token that has moved to another machine. (Version numbers are ignored when
+ * comparing — see utils/userAgent.ts — so a browser updating itself is not mistaken
+ * for a theft.) That is what a stolen token
  * looks like, so the session is revoked rather than merely refused — refusing
  * once would leave the thief free to retry with the right string. The cost of a
- * false positive is one extra sign-in, e.g. if the browser updates itself
- * mid-session.
+ * false positive is one extra sign-in.
  *
  * It is opt-in because "no User-Agent supplied" and "the wrong User-Agent" are
  * not the same thing, and a plain `!==` cannot tell them apart. The Socket.IO
@@ -171,7 +173,11 @@ export async function touchSession(
   ).catch(() => null);
   if (!session) return { ok: false, reason: "GONE" };
 
-  if (client.bindUserAgent && session.userAgent && client.userAgent !== session.userAgent) {
+  if (
+    client.bindUserAgent &&
+    session.userAgent &&
+    !sameBrowser(client.userAgent, session.userAgent)
+  ) {
     await Session.updateOne({ _id: session._id }, { $set: { revokedAt: now } }).catch(() => null);
     return { ok: false, reason: "DEVICE_CHANGED" };
   }

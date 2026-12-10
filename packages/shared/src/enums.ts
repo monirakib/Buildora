@@ -165,6 +165,25 @@ export enum PaymentSessionStatus {
   CANCELLED = "CANCELLED",
 }
 
+/**
+ * What happened after the gateway confirmed a payment, when the platform tried
+ * to apply it to the thing it was for. Kept apart from `PaymentSessionStatus`
+ * because "the money arrived" and "the money did its job" are different facts,
+ * and the gap between them is exactly where a customer's payment can get lost.
+ */
+export enum SettlementState {
+  /** The gateway confirmed the payment; applying it has not finished yet. */
+  PENDING = "PENDING",
+  /** Applied: the escrow, fee or order was credited. */
+  APPLIED = "APPLIED",
+  /** The payment arrived but nothing was owed (for example paid twice). It needs a refund. */
+  NEEDS_REFUND = "NEEDS_REFUND",
+  /** Applying it failed with an error. A supervisor can retry it or refund it. */
+  FAILED = "FAILED",
+  /** A supervisor dealt with it by hand (refunded or fixed it) and closed it. */
+  RESOLVED = "RESOLVED",
+}
+
 /** Which phase of the contract a deliverable belongs to. */
 export enum DeliverableKind {
   CONCEPT = "CONCEPT",

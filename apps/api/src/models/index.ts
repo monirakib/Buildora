@@ -48,6 +48,7 @@ import { Meeting } from "./Meeting";
 import { Message } from "./Message";
 import { Milestone } from "./Milestone";
 import { Notification } from "./Notification";
+import { PasswordReset } from "./PasswordReset";
 import { PaymentSession } from "./PaymentSession";
 import { PermitApplication } from "./PermitApplication";
 import { Product } from "./Product";
@@ -107,6 +108,7 @@ export const allModels = [
   Message,
   Milestone,
   Notification,
+  PasswordReset,
   PaymentSession,
   PermitApplication,
   Product,

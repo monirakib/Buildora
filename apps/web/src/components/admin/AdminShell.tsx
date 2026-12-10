@@ -98,6 +98,7 @@ const NAV = [
       { href: "/admin", icon: "overview", label: "Overview" },
       { href: "/admin/users", icon: "users", label: "Users & roles" },
       { href: "/admin/market", icon: "market", label: "Marketplace" },
+      { href: "/admin/payments", icon: "pricing", label: "Payments to review" },
       { href: "/admin/pricing", icon: "pricing", label: "Material pricing" },
       { href: "/admin/broadcasts", icon: "announce", label: "Announcements" },
       { href: "/admin/keys", icon: "keys", label: "Encryption keys" },

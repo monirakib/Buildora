@@ -8,6 +8,8 @@ import type {
   NotificationType,
   OrderStatus,
   Paginated,
+  PaymentNeedingAttention,
+  SettlementState,
   PriceRefreshRunSummary,
   PriceSheetImportReport,
   PriceSheetItem,
@@ -324,5 +326,34 @@ export async function reviewPendingPrice(
   await request<{ data: { ok: boolean } }>(`/api/pricing/sheet/pending/${priceId}/${decision}`, {
     method: "POST",
     headers: auth(token),
+  });
+}
+
+/** GET /api/admin/payments/attention — payments the gateway confirmed but the platform did not apply. */
+export async function listPaymentsNeedingAttention(
+  token: string
+): Promise<PaymentNeedingAttention[]> {
+  const res = await request<{ data: { items: PaymentNeedingAttention[] } }>(
+    "/api/admin/payments/attention",
+    { headers: auth(token) }
+  );
+  return res.data.items;
+}
+
+/** POST /api/admin/payments/:id/retry — try to apply the payment again. */
+export async function retryPayment(token: string, id: string): Promise<SettlementState> {
+  const res = await request<{ data: { settlement: SettlementState } }>(
+    `/api/admin/payments/${id}/retry`,
+    { method: "POST", headers: auth(token) }
+  );
+  return res.data.settlement;
+}
+
+/** POST /api/admin/payments/:id/resolve — close one that was dealt with by hand. */
+export async function resolvePayment(token: string, id: string, note: string): Promise<void> {
+  await request(`/api/admin/payments/${id}/resolve`, {
+    method: "POST",
+    headers: { ...auth(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ note }),
   });
 }

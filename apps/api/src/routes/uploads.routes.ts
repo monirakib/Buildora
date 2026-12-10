@@ -9,6 +9,7 @@ import {
 } from "../controllers/uploads.controller";
 import { requireAuth } from "../middleware/auth";
 import { rateLimit } from "../middleware/rateLimit";
+import { DOCUMENT_KINDS, IMAGE_KINDS, MODEL_KINDS, requireFileKind } from "../utils/fileType";
 
 export const uploadsRouter = Router();
 
@@ -33,12 +34,29 @@ const uploadLimit = rateLimit({
 
 // multer parses the multipart body and puts the file on req.file. The limiter
 // runs before it, so a refused request is turned away before the file is read.
-uploadsRouter.post("/image", requireAuth, uploadLimit, imageUpload.single("image"), uploadImage);
-uploadsRouter.post("/model", requireAuth, uploadLimit, modelUpload.single("model"), uploadModel);
+// requireFileKind then looks at the file's first bytes, because the name and
+// content-type multer's own filter sees are whatever the sender claimed.
+uploadsRouter.post(
+  "/image",
+  requireAuth,
+  uploadLimit,
+  imageUpload.single("image"),
+  requireFileKind(IMAGE_KINDS, "That file isn't a JPEG, PNG, GIF, WebP, HEIC or AVIF image"),
+  uploadImage
+);
+uploadsRouter.post(
+  "/model",
+  requireAuth,
+  uploadLimit,
+  modelUpload.single("model"),
+  requireFileKind(MODEL_KINDS, "That file isn't a valid .glb / .gltf 3D model"),
+  uploadModel
+);
 uploadsRouter.post(
   "/document",
   requireAuth,
   uploadLimit,
   documentUpload.single("document"),
+  requireFileKind(DOCUMENT_KINDS, "That file isn't a PDF or a supported image"),
   uploadDocument
 );

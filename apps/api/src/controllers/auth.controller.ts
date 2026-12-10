@@ -25,6 +25,8 @@ import {
   issueVerification,
   nudgeIfUnverified,
 } from "../services/emailVerification";
+import { consumePasswordReset, issuePasswordReset } from "../services/passwordReset";
+import { sameBrowser } from "../utils/userAgent";
 import { lookupIabMember } from "../services/iab";
 import { hashPassword, spendVerifyTime, verifyPassword } from "../services/password";
 import {
@@ -452,7 +454,7 @@ export async function refresh(req: Request, res: Response) {
 
   // A refresh is the one moment a device binding can be re-checked without a
   // live access token to go on.
-  if (session.userAgent && req.headers["user-agent"] !== session.userAgent) {
+  if (session.userAgent && !sameBrowser(req.headers["user-agent"], session.userAgent)) {
     await Session.updateOne({ _id: session._id }, { $set: { revokedAt: now } }).catch(() => null);
     clearRefreshCookie(res);
     return res.status(401).json({
@@ -924,6 +926,57 @@ export async function verifyEmail(req: Request, res: Response) {
     invalid: "This link isn't valid. It may have been used already.",
     expired: `This link has expired. They last ${LINK_TTL_HOURS} hours. Send yourself a new one from your account page.`,
     stale: "Your email address changed after this link was sent, so it no longer applies.",
+  } as const;
+  return res.status(400).json({ error: { message: refusal[result.reason] } });
+}
+
+const forgotPasswordSchema = z.object({
+  identifier: z.string().trim().min(1, "Enter your email or username").max(200),
+});
+
+/**
+ * POST /api/auth/forgot-password — mail a reset link to the account's address.
+ *
+ * Always answers the same way, whether or not an account matched, and sends the
+ * mail after answering, so neither the reply nor how long it took says which
+ * emails and usernames are registered.
+ */
+export async function forgotPassword(req: Request, res: Response) {
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: { message: parsed.error.issues[0]!.message } });
+  }
+  void issuePasswordReset(parsed.data.identifier).catch((err) =>
+    console.error("[password-reset] failed:", err)
+  );
+  return res.json({ data: { ok: true } });
+}
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1, "That link is missing its token"),
+  newPassword: z
+    .string()
+    .min(8, "New password must be at least 8 characters")
+    .max(200, "That password is too long"),
+});
+
+/**
+ * POST /api/auth/reset-password — choose a new password from a mailed link.
+ *
+ * Unauthenticated on purpose: the token is the proof, and the person asking has
+ * by definition lost their password. Success ends every login on the account.
+ */
+export async function resetPassword(req: Request, res: Response) {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: { message: parsed.error.issues[0]!.message } });
+  }
+  const result = await consumePasswordReset(parsed.data.token, parsed.data.newPassword);
+  if (result.ok) return res.json({ data: { ok: true } });
+
+  const refusal = {
+    invalid: "This link isn't valid. It may have been used already.",
+    expired: "This link has expired. Ask for a new one from the sign-in page.",
   } as const;
   return res.status(400).json({ error: { message: refusal[result.reason] } });
 }

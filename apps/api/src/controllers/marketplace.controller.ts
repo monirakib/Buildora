@@ -15,6 +15,7 @@ import { MarketOrder } from "../models/MarketOrder";
 import { Product } from "../models/Product";
 import { notify } from "../services/notifications";
 import { placeOrderFor } from "../services/orders";
+import { returnOrderStock } from "../services/stock";
 import { paging, toPage } from "../utils/paging";
 
 /* ---------- Shapes sent to the client ---------- */
@@ -48,6 +49,7 @@ export function toProduct(doc: InstanceType<typeof Product>): ProductShape {
     unit: doc.unit,
     priceBdt: doc.priceBdt,
     imageUrl: doc.imageUrl,
+    stock: doc.stock,
     isActive: doc.isActive,
     createdAt: doc.createdAt.toISOString(),
   };
@@ -174,6 +176,20 @@ const productSchema = z.object({
   unit: z.string().trim().min(1, "Set a selling unit, e.g. bag / ton / piece").max(30),
   priceBdt: z.coerce.number().min(1, "Set a price").max(100_000_000),
   imageUrl: z.preprocess(emptyToUndef, z.url("Enter a valid image URL").optional()),
+  // Units on hand. Blank or null means "don't count stock" (orders unlimited).
+  stock: z.preprocess(
+    (v) => (v === "" ? null : v),
+    z
+      .union([
+        z.null(),
+        z.coerce
+          .number()
+          .int("Stock must be a whole number")
+          .min(0, "Stock can't be negative")
+          .max(1_000_000),
+      ])
+      .optional()
+  ),
   isActive: z.boolean().default(true),
 });
 
@@ -197,7 +213,13 @@ export async function createProduct(req: Request, res: Response) {
       .status(400)
       .json({ error: { message: parsed.error.issues[0]?.message ?? "Invalid input" } });
   }
-  const doc = await Product.create({ ...parsed.data, seller: req.auth!.sub });
+  const { stock, ...fields } = parsed.data;
+  const doc = await Product.create({
+    ...fields,
+    // null (or absent) means "not counted", which is stored as no field at all.
+    ...(typeof stock === "number" ? { stock } : {}),
+    seller: req.auth!.sub,
+  });
   await doc.populate("seller", sellerSelect);
   return res.status(201).json({ data: { product: toProduct(doc) } });
 }
@@ -214,8 +236,15 @@ export async function updateProduct(req: Request, res: Response) {
       .status(400)
       .json({ error: { message: parsed.error.issues[0]?.message ?? "Invalid input" } });
   }
+  // A number sets the stock; null stops counting (the field is removed);
+  // leaving it out changes nothing.
+  const { stock, ...fields } = parsed.data;
+  const update = {
+    $set: { ...fields, ...(typeof stock === "number" ? { stock } : {}) },
+    ...(stock === null ? { $unset: { stock: 1 as const } } : {}),
+  };
   // Scoping the query by seller means you can only ever touch your own.
-  const doc = await Product.findOneAndUpdate({ _id: id, seller: req.auth!.sub }, parsed.data, {
+  const doc = await Product.findOneAndUpdate({ _id: id, seller: req.auth!.sub }, update, {
     new: true,
   }).populate("seller", sellerSelect);
   if (!doc) return res.status(404).json({ error: { message: "Product not found" } });
@@ -366,6 +395,8 @@ export async function updateOrderStatus(req: Request, res: Response) {
   doc.status = status;
   doc.timeline.push({ status, at: new Date(), note });
   await doc.save();
+  // A cancelled order no longer needs its units, so they go back on sale.
+  if (status === OrderStatus.CANCELLED) await returnOrderStock(doc);
   await doc.populate([
     { path: "buyer", select: "name phone" },
     { path: "seller", select: "name profile.company" },

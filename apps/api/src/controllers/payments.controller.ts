@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
-import { isValidObjectId, type HydratedDocument } from "mongoose";
+import mongoose, { isValidObjectId, type HydratedDocument } from "mongoose";
 import { z } from "zod";
 import {
   ContractStatus,
@@ -11,6 +11,7 @@ import {
   PaymentMethod,
   PaymentPurpose,
   PaymentSessionStatus,
+  SettlementState,
   SSLCOMMERZ_MAX_BDT,
   SSLCOMMERZ_MIN_BDT,
   StructuralStatus,
@@ -167,38 +168,46 @@ async function describe(
 // Settlement
 // ---------------------------------------------------------------------------
 
+/** What applying a confirmed payment came to, when it ran without an error. */
+type Outcome =
+  | { state: SettlementState.APPLIED }
+  | { state: SettlementState.NEEDS_REFUND; note: string };
+
+const APPLIED: Outcome = { state: SettlementState.APPLIED };
+
 /**
  * The gateway took the money but there was nothing left to pay, for example the
  * same fee paid from two browser tabs. Recorded so that it can be refunded
- * rather than silently disappearing.
+ * rather than silently disappearing: it shows up on the admin "needs attention"
+ * list, because a log line on a free-tier server is gone by the next restart.
  */
-async function flagForRefund(session: HydratedDocument<PaymentSessionDoc>): Promise<void> {
+function needsRefund(session: HydratedDocument<PaymentSessionDoc>): Outcome {
   console.error(`[payments] ${session.tranId} was paid but nothing was owed, refund needed`);
-  await PaymentSession.updateOne(
-    { _id: session._id },
-    { failReason: "Paid but nothing was owed, refund needed" }
-  );
+  return {
+    state: SettlementState.NEEDS_REFUND,
+    note: "Paid but nothing was owed, refund needed",
+  };
 }
 
 /**
- * Applies a confirmed payment to whatever it was for. Runs at most once per
- * session — the `appliedAt` guard is set before the work, so a second callback
- * arriving mid-flight finds it already claimed.
- *
- * Uses a conditional update rather than a read-then-write: two callbacks can
- * arrive milliseconds apart, and `findOneAndUpdate` with `appliedAt: null` in
- * the filter is atomic where an `if (!doc.appliedAt)` check is not.
+ * Tells someone about a payment, without letting a failed notification undo or
+ * hide a payment that has already been applied. The money has moved by the time
+ * this is called, so the worst a notification failure may cost is the message.
  */
-async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<void> {
-  const claimed = await PaymentSession.findOneAndUpdate(
-    { _id: session._id, appliedAt: null },
-    { $set: { appliedAt: new Date() } },
-    { returnDocument: "after" }
-  );
-  if (!claimed) return; // Another callback already settled this one.
-  // findOneAndUpdate skips the save hook, so save once to re-seal the record.
-  await claimed.save();
+async function tell(userId: string, message: Parameters<typeof notify>[1]): Promise<void> {
+  try {
+    await notify(userId, message);
+  } catch (err) {
+    console.error("[payments] could not send a payment notification:", err);
+  }
+}
 
+/**
+ * Applies a confirmed payment to whatever it was for, and says how that went.
+ * Each case first checks the thing is still waiting for this money; if it is
+ * not, the payment is reported as needing a refund instead of being applied.
+ */
+async function applyPayment(session: HydratedDocument<PaymentSessionDoc>): Promise<Outcome> {
   const ledgerEntry = {
     amountBdt: session.amountBdt,
     method: PaymentMethod.SSLCOMMERZ,
@@ -210,82 +219,172 @@ async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<voi
     case PaymentPurpose.CONTRACT_CONCEPT_FEE: {
       const contract = await Contract.findById(session.refId);
       if (!contract || contract.status !== ContractStatus.AWAITING_CONCEPT_FEE) {
-        return flagForRefund(session);
+        return needsRefund(session);
       }
       contract.payments.push({ kind: PaymentKind.CONCEPT_FEE, ...ledgerEntry });
       contract.status = ContractStatus.CONCEPT_IN_PROGRESS;
       await contract.save();
-      await notify(String(contract.architect), {
+      await tell(String(contract.architect), {
         type: NotificationType.PAYMENT,
         title: "Concept fee received",
         body: `৳${contract.conceptFeeBdt.toLocaleString("en-BD")} paid. You can start the concept brief.`,
         link: `/projects/${String(contract.project)}`,
       });
-      return;
+      return APPLIED;
     }
 
     case PaymentPurpose.CONTRACT_ESCROW: {
       const contract = await Contract.findById(session.refId);
       if (!contract || contract.status !== ContractStatus.AWAITING_ESCROW) {
-        return flagForRefund(session);
+        return needsRefund(session);
       }
       contract.payments.push({ kind: PaymentKind.ESCROW_DEPOSIT, ...ledgerEntry });
       contract.status = ContractStatus.DESIGN_IN_PROGRESS;
       await contract.save();
-      await notify(String(contract.architect), {
+      await tell(String(contract.architect), {
         type: NotificationType.PAYMENT,
         title: "Design fee is in escrow",
         body: `৳${contract.designFeeBdt.toLocaleString("en-BD")} is held. You can start the design.`,
         link: `/projects/${String(contract.project)}`,
       });
-      return;
+      return APPLIED;
     }
 
     case PaymentPurpose.STRUCTURAL_ESCROW: {
       const engagement = await StructuralEngagement.findById(session.refId);
       if (!engagement || engagement.status !== StructuralStatus.AWAITING_ESCROW) {
-        return flagForRefund(session);
+        return needsRefund(session);
       }
       engagement.payments.push({ kind: PaymentKind.ESCROW_DEPOSIT, ...ledgerEntry });
       engagement.status = StructuralStatus.DRAWINGS_IN_PROGRESS;
       await engagement.save();
-      await notify(String(engagement.engineer), {
+      await tell(String(engagement.engineer), {
         type: NotificationType.PAYMENT,
         title: "Structural fee is in escrow",
         body: `৳${engagement.feeBdt.toLocaleString("en-BD")} is held. You can start submitting drawings.`,
         link: `/projects/${String(engagement.project)}`,
       });
-      return;
+      return APPLIED;
     }
 
     case PaymentPurpose.MILESTONE_ESCROW: {
       const milestone = await Milestone.findById(session.refId);
       if (!milestone || milestone.status !== MilestoneStatus.PENDING) {
-        return flagForRefund(session);
+        return needsRefund(session);
       }
       const contract = await BuildContract.findById(milestone.buildContract);
-      if (!contract) return flagForRefund(session);
+      if (!contract) return needsRefund(session);
       // Same helper the manual form uses, so both paths write one ledger entry
       // and one status change rather than two versions of the same rule.
       await applyMilestoneFunding(contract, milestone, ledgerEntry.method, ledgerEntry.reference);
-      return;
+      return APPLIED;
     }
 
     case PaymentPurpose.MARKET_ORDER: {
       const order = await MarketOrder.findById(session.refId);
-      if (!order || order.paidAt) return flagForRefund(session);
+      if (!order || order.paidAt) return needsRefund(session);
       order.paidAt = new Date();
       order.paymentRef = session.bankTranId ?? session.tranId;
       await order.save();
-      await notify(String(order.seller), {
+      await tell(String(order.seller), {
         type: NotificationType.PAYMENT,
         title: "Order paid",
         body: `৳${order.totalBdt.toLocaleString("en-BD")} received for ${order.productSnapshot.name}.`,
         link: "/marketplace/orders",
       });
-      return;
+      return APPLIED;
     }
   }
+}
+
+/** How many times to re-read and retry when two writes to the same record collide. */
+const SETTLE_ATTEMPTS = 3;
+
+/**
+ * Runs applyPayment and keeps the answer, so a payment can never be lost
+ * without leaving a mark.
+ *
+ * What used to go wrong: settlement claimed the session first and then did the
+ * work, and any failure after the claim (a database error, or two payments
+ * reaching the same contract at once and one losing the version check) left the
+ * session PAID with nothing applied. The gateway's retry was then answered
+ * "already settled" and nobody was told.
+ *
+ * Now the outcome is always written down: APPLIED, NEEDS_REFUND, or FAILED with
+ * the error. A version collision is retried first, because on the second read the
+ * record has changed and the payment is correctly reported as needing a refund.
+ */
+async function runSettlement(session: HydratedDocument<PaymentSessionDoc>): Promise<Outcome | null> {
+  let outcome: Outcome | null = null;
+  let failure: unknown;
+
+  for (let attempt = 1; attempt <= SETTLE_ATTEMPTS; attempt++) {
+    try {
+      outcome = await applyPayment(session);
+      failure = undefined;
+      break;
+    } catch (err) {
+      failure = err;
+      if (!(err instanceof mongoose.Error.VersionError)) break;
+    }
+  }
+
+  if (outcome) {
+    await PaymentSession.updateOne(
+      { _id: session._id },
+      {
+        $set: {
+          settlement: outcome.state,
+          ...(outcome.state === SettlementState.NEEDS_REFUND
+            ? { settlementNote: outcome.note, failReason: outcome.note }
+            : {}),
+        },
+      }
+    );
+    return outcome;
+  }
+
+  const message = failure instanceof Error ? failure.message : "Unknown error while applying";
+  console.error(`[payments] ${session.tranId} was paid but could not be applied:`, failure);
+  await PaymentSession.updateOne(
+    { _id: session._id },
+    { $set: { settlement: SettlementState.FAILED, settlementNote: message.slice(0, 480) } }
+  );
+  return null;
+}
+
+/**
+ * Applies a confirmed payment, at most once. Returns true when the customer's
+ * payment is dealt with (applied, or recorded for a refund) and false when
+ * applying it failed and a supervisor has to step in.
+ *
+ * Uses a conditional update rather than a read-then-write: two callbacks can
+ * arrive milliseconds apart, and `findOneAndUpdate` with `appliedAt: null` in
+ * the filter is atomic where an `if (!doc.appliedAt)` check is not.
+ */
+export async function settle(session: HydratedDocument<PaymentSessionDoc>): Promise<boolean> {
+  const claimed = await PaymentSession.findOneAndUpdate(
+    { _id: session._id, appliedAt: null },
+    { $set: { appliedAt: new Date() } },
+    { returnDocument: "after" }
+  );
+  if (!claimed) return true; // Another callback already settled this one.
+  // findOneAndUpdate skips the save hook, so save once to re-seal the record.
+  await claimed.save();
+
+  const outcome = await runSettlement(session);
+  return outcome !== null;
+}
+
+/**
+ * Re-runs settlement for a payment that failed or got stuck. Only a supervisor
+ * triggers this, from the "needs attention" list. Safe to repeat: applyPayment
+ * checks that the thing is still waiting for this money before it credits it.
+ */
+export async function retrySettlement(
+  session: HydratedDocument<PaymentSessionDoc>
+): Promise<Outcome | null> {
+  return runSettlement(session);
 }
 
 // ---------------------------------------------------------------------------
@@ -415,6 +514,10 @@ export async function startCheckout(req: Request, res: Response) {
   }
 }
 
+/** What the payer is told when the money arrived but applying it failed. */
+const APPLY_FAILED_NOTICE =
+  "Your payment was received but could not be applied yet. A supervisor has been alerted and will fix it.";
+
 /** Sends the payer back into the web app with a flag the page can read. */
 function backToApp(res: Response, path: string, outcome: string, detail?: string) {
   const query = new URLSearchParams({ payment: outcome });
@@ -439,8 +542,14 @@ export async function callbackSuccess(req: Request, res: Response) {
     console.error(`[payments] success callback for unknown tran_id ${tranId}`);
     return backToApp(res, "/dashboard", "error", "We couldn't find that payment");
   }
-  // Already settled (the IPN beat the browser here) — just show success.
+  // Already confirmed (the IPN beat the browser here). Normally that is the end
+  // of it. But if the server stopped between saving PAID and applying the
+  // payment, nothing was ever applied: finish the job instead of just waving
+  // the payer through.
   if (session.status === PaymentSessionStatus.PAID) {
+    if (!session.appliedAt && !(await settle(session))) {
+      return backToApp(res, session.returnPath, "error", APPLY_FAILED_NOTICE);
+    }
     return backToApp(res, session.returnPath, "success");
   }
   if (!valId)
@@ -483,7 +592,9 @@ export async function callbackSuccess(req: Request, res: Response) {
   session.paidAt = new Date();
   await session.save();
 
-  await settle(session);
+  if (!(await settle(session))) {
+    return backToApp(res, session.returnPath, "error", APPLY_FAILED_NOTICE);
+  }
   return backToApp(res, session.returnPath, "success");
 }
 
@@ -519,7 +630,13 @@ export async function handleIpn(req: Request, res: Response) {
 
   const session = await PaymentSession.findOne({ tranId });
   if (!session) return res.status(404).send("unknown transaction");
-  if (session.status === PaymentSessionStatus.PAID) return res.send("already settled");
+  if (session.status === PaymentSessionStatus.PAID) {
+    // The same self-heal as the browser callback: the gateway retries an IPN
+    // that did not get "ok", and that retry is the chance to finish a payment
+    // that was confirmed but never applied.
+    if (!session.appliedAt && !(await settle(session))) return res.status(500).send("not applied");
+    return res.send("already settled");
+  }
 
   const result = await validate(valId);
   if (!result.ok) {
@@ -552,6 +669,7 @@ export async function handleIpn(req: Request, res: Response) {
   session.paidAt = new Date();
   await session.save();
 
-  await settle(session);
+  // A failure answers 500 so the gateway sends this notification again later.
+  if (!(await settle(session))) return res.status(500).send("not applied");
   return res.send("ok");
 }
