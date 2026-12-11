@@ -33,7 +33,15 @@ export const GRAVITY = 32;
  * A stair, and a stair's handrail, also climb: their top rises by `rise` from
  * the -Z end to the +Z end. A `walkable` solid, which is a stair, can be stood
  * on as well as bumped into.
+ *
+ * A spiral stair climbs round instead of along. Its solid is a ring of the
+ * plan, between `inner` and `outer` feet from (x, z), whose top rises by `rise`
+ * over `sweep` radians of turning, starting `start` radians round from the
+ * -Z side and going on towards +X (the other way if `flip`). `hw` and `hd` are
+ * both `outer` there, and `rot` still turns the whole thing.
  */
+export type Spiral = { inner: number; outer: number; start: number; sweep: number; flip: boolean };
+
 export type Solid = {
   x: number;
   z: number;
@@ -44,6 +52,7 @@ export type Solid = {
   top: number;
   rise?: number;
   walkable?: boolean;
+  spiral?: Spiral;
 };
 
 /** A floor slab: a room's outline at height `y`, less its stairwell holes. */
@@ -73,6 +82,26 @@ function toPlan(s: Solid, lx: number, lz: number): Point {
   return [s.x + lx * c - lz * n, s.z + lx * n + lz * c];
 }
 
+const TWO_PI = Math.PI * 2;
+
+/**
+ * How far round a spiral a point is, in radians from where it starts, or null
+ * when the point is off the ring: too near the middle, too far out, or in the
+ * part of the circle the stair does not cover.
+ */
+function turnedBy(sp: Spiral, lx: number, lz: number): number | null {
+  const r = Math.hypot(lx, lz);
+  if (r < sp.inner || r > sp.outer) return null;
+  const angle = Math.atan2(sp.flip ? -lx : lx, -lz) - sp.start;
+  const turned = ((angle % TWO_PI) + TWO_PI) % TWO_PI;
+  return turned <= sp.sweep ? turned : null;
+}
+
+/** How high a spiral's top is once it has turned by `turned` radians. */
+function spiralTop(s: Solid, turned: number) {
+  return s.top + (s.rise || 0) * (turned / s.spiral!.sweep);
+}
+
 /** How high the solid's top is at `lz` along its own Z. Flat unless it climbs. */
 export function topAt(s: Solid, lz: number) {
   if (!s.rise) return s.top;
@@ -89,6 +118,7 @@ export function topAt(s: Solid, lz: number) {
  * lintel over a door) is let through.
  */
 export function pushOut(s: Solid, p: Point, feet: number): Point | null {
+  if (s.spiral) return pushOutOfSpiral(s, p, feet);
   const [lx, lz] = toLocal(s, p[0], p[1]);
   // The nearest point of the box to the body's centre.
   const nx = clamp(lx, -s.hw, s.hw);
@@ -112,6 +142,41 @@ export function pushOut(s: Solid, p: Point, feet: number): Point | null {
   const sideZ = s.hd - Math.abs(lz);
   if (sideX < sideZ) return toPlan(s, (lx < 0 ? -1 : 1) * (s.hw + BODY.radius), lz);
   return toPlan(s, lx, (lz < 0 ? -1 : 1) * (s.hd + BODY.radius));
+}
+
+/**
+ * The same for a spiral stair. The nearest point of the ring is found the way
+ * it is for a box, and the ring counts only if it is too high to step onto
+ * there. Someone who has walked in at the bottom is on the stair; someone
+ * standing level with the floor beside its higher turns is walking into a wall.
+ */
+function pushOutOfSpiral(s: Solid, p: Point, feet: number): Point | null {
+  const sp = s.spiral!;
+  const [lx, lz] = toLocal(s, p[0], p[1]);
+  const r = Math.hypot(lx, lz);
+  const angle = Math.atan2(sp.flip ? -lx : lx, -lz) - sp.start;
+  let turned = ((angle % TWO_PI) + TWO_PI) % TWO_PI;
+  // Beyond the end of a stair that does not go all the way round, the nearest
+  // edge is whichever end is the closer.
+  if (turned > sp.sweep) turned = turned - sp.sweep < TWO_PI - turned ? sp.sweep : 0;
+  const rr = clamp(r, sp.inner, sp.outer);
+  // The point on the ring at that angle, in the solid's own frame.
+  const a = turned + sp.start;
+  const nx = (sp.flip ? -1 : 1) * Math.sin(a) * rr;
+  const nz = -Math.cos(a) * rr;
+
+  const tooHigh = spiralTop(s, turned) > feet + BODY.step;
+  const notOverhead = s.bottom < feet + BODY.height;
+  if (!tooHigh || !notOverhead) return null;
+
+  const dx = lx - nx;
+  const dz = lz - nz;
+  const gap = Math.hypot(dx, dz);
+  if (gap >= BODY.radius) return null;
+  if (gap > 1e-9) return toPlan(s, nx + (dx / gap) * BODY.radius, nz + (dz / gap) * BODY.radius);
+  // Inside the ring: leave by the outside.
+  const out = sp.outer + BODY.radius;
+  return r > 1e-9 ? toPlan(s, (lx / r) * out, (lz / r) * out) : toPlan(s, out, 0);
 }
 
 /**
@@ -174,6 +239,13 @@ export function supportAt(world: World, x: number, z: number, reach: number) {
   for (const s of world.solids) {
     if (!s.walkable) continue;
     const [lx, lz] = toLocal(s, x, z);
+    if (s.spiral) {
+      const turned = turnedBy(s.spiral, lx, lz);
+      if (turned === null) continue;
+      const above = spiralTop(s, turned);
+      if (above <= reach && above > best) best = above;
+      continue;
+    }
     if (Math.abs(lx) > s.hw || Math.abs(lz) > s.hd) continue;
     const y = topAt(s, lz);
     if (y <= reach && y > best) best = y;

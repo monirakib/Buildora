@@ -154,6 +154,77 @@ describe("stairs", () => {
   });
 });
 
+describe("a spiral stair", () => {
+  // Three feet out from the middle, climbing 10 feet over 330 degrees, starting
+  // on the -Z side and turning towards +X. The upper floor has a round hole.
+  const sweep = (330 * Math.PI) / 180;
+  const spiral = (flip: boolean): Solid => ({
+    x: 0, z: 0, hw: 3, hd: 3, rot: 0, bottom: 0, top: 0, rise: 10, walkable: true,
+    spiral: { inner: 0.3, outer: 3, start: 0, sweep, flip },
+  });
+  const sides = 24;
+  const hole: Point[] = Array.from({ length: sides }, (_, i) => {
+    const a = (i / sides) * Math.PI * 2;
+    return [Math.cos(a) * 3.3, Math.sin(a) * 3.3] as Point;
+  });
+  const building = (flip: boolean) => world([spiral(flip)], [slab(0, 60), slab(10, 60, [hole])]);
+  /** The plan point `r` feet from the middle after turning by `a`. */
+  const at = (a: number, r: number, flip = false): Point => [(flip ? -1 : 1) * Math.sin(a) * r, -Math.cos(a) * r];
+
+  /** Follows the stair round to angle `to`, a few hundredths of a radian at a time. */
+  function climb(w: World, flip: boolean, to: number) {
+    let me = standing(...at(0.02, 2.2, flip), 0);
+    for (let a = 0.02; a < to; a += 0.03) {
+      const [nx, nz] = at(a + 0.03, 2.2, flip);
+      me = walk(w, me, nx - me.p[0], nz - me.p[1], 1 / 60);
+    }
+    return me;
+  }
+
+  it("holds the walker higher the further round they are", () => {
+    const w = building(false);
+    expect(groundUnder(w, at(Math.PI, 2), 4.5)).toBeCloseTo((10 * Math.PI) / sweep, 1);
+  });
+
+  it("carries the walker round and up to the floor above", () => {
+    const w = building(false);
+    const top = climb(w, false, sweep - 0.1);
+    expect(top.feet).toBeGreaterThan(9.5);
+    // Then straight out over the edge of the hole onto the floor.
+    const out = walkFor(w, top, ...[at(sweep - 0.1, 5)[0] - top.p[0], at(sweep - 0.1, 5)[1] - top.p[1]] as [number, number], 60);
+    expect(out.feet).toBeCloseTo(10);
+    expect(out.grounded).toBe(true);
+  });
+
+  it("turns the other way when flipped", () => {
+    const w = building(true);
+    const top = climb(w, true, sweep - 0.1);
+    expect(top.feet).toBeGreaterThan(9.5);
+    // Walking the unflipped way round finds only the low end of the stair.
+    expect(groundUnder(w, at(1.5, 2), 3)).toBeLessThan(0.5);
+  });
+
+  it("is a wall from outside where it has climbed too high to step onto", () => {
+    const w = building(false);
+    const [x] = slide(w, [6, 0], -6, 0, 0);
+    expect(x).toBeCloseTo(3 + BODY.radius);
+  });
+
+  it("can be walked onto at its lowest step", () => {
+    const w = building(false);
+    const [, z] = slide(w, at(0.1, 6), 0, 3.5, 0);
+    expect(z).toBeGreaterThan(-3);
+  });
+
+  it("lets the walker fall down the middle from the floor above", () => {
+    const w = building(false);
+    const over = walkFor(w, standing(...at(Math.PI, 1.5), 10), 0, 0, 5);
+    const landed = walkFor(w, over, 0, 0, 120);
+    expect(landed.feet).toBeLessThan(7);
+    expect(landed.grounded).toBe(true);
+  });
+});
+
 describe("doors", () => {
   const shut: Door = { open: 0, way: 1 };
   /** Runs a door for `seconds` at 60 frames a second. */

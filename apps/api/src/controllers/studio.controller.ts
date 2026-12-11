@@ -131,6 +131,15 @@ const stairsEl = z.object({
   // Read by the 3D builder but not written by any control yet. Kept so a plan
   // imported from a file that has it survives a round trip.
   railSide: z.enum(["left", "right"]).optional(),
+  // The shape of the flight. Absent means straight, so every stair drawn before
+  // the other shapes existed is unchanged. As with `cut` above, a key left out
+  // of this list would be dropped on save rather than refused.
+  shape: z.enum(["straight", "l", "u", "spiral"]).optional(),
+  // Turns an L, a U or a spiral the other way round.
+  flip: z.boolean().optional(),
+  // The width of one flight of an L (feet), and how far a spiral turns (degrees).
+  fw: size.optional(),
+  sweep: size.optional(),
 });
 
 const columnEl = z.object({
