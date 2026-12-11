@@ -42,6 +42,8 @@ import { Handover } from "./Handover";
 import { Inquiry } from "./Inquiry";
 import { InspectionTemplate } from "./InspectionTemplate";
 import { KeyRotationRun } from "./KeyRotationRun";
+import { LandDocument } from "./LandDocument";
+import { MaintenanceTask } from "./MaintenanceTask";
 import { MarketOrder } from "./MarketOrder";
 import { MarketPrice } from "./MarketPrice";
 import { Meeting } from "./Meeting";
@@ -56,9 +58,14 @@ import { Project } from "./Project";
 import { ProjectDocument } from "./ProjectDocument";
 import { Proposal } from "./Proposal";
 import { PriceRefreshRun } from "./PriceRefreshRun";
+import { PriceWatch } from "./PriceWatch";
+import { ProgressCertificate } from "./ProgressCertificate";
 import { PushSubscription } from "./PushSubscription";
+import { QualityTest } from "./QualityTest";
 import { RateComposition } from "./RateComposition";
 import { Review } from "./Review";
+import { Rfq } from "./Rfq";
+import { RfqQuote } from "./RfqQuote";
 import { RuleChunk } from "./RuleChunk";
 import { RuleDocument } from "./RuleDocument";
 import { Session } from "./Session";
@@ -70,6 +77,7 @@ import { StudioVersion } from "./StudioVersion";
 import { Tender } from "./Tender";
 import { User } from "./User";
 import { VerificationRequest } from "./VerificationRequest";
+import { WarrantyClaim } from "./WarrantyClaim";
 
 /**
  * The scripts only ever read `.modelName` / `.collection` and call
@@ -102,6 +110,8 @@ export const allModels = [
   Inquiry,
   InspectionTemplate,
   KeyRotationRun,
+  LandDocument,
+  MaintenanceTask,
   MarketOrder,
   MarketPrice,
   Meeting,
@@ -116,9 +126,14 @@ export const allModels = [
   ProjectDocument,
   Proposal,
   PriceRefreshRun,
+  PriceWatch,
+  ProgressCertificate,
   PushSubscription,
+  QualityTest,
   RateComposition,
   Review,
+  Rfq,
+  RfqQuote,
   RuleChunk,
   RuleDocument,
   Session,
@@ -130,4 +145,5 @@ export const allModels = [
   Tender,
   User,
   VerificationRequest,
+  WarrantyClaim,
 ];

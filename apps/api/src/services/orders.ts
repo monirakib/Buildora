@@ -42,6 +42,8 @@ export interface PlaceOrderInput {
   phone: string;
   note?: string;
   projectId?: string;
+  /** An agreed price that replaces the listing's, as from an accepted RFQ quote. */
+  unitPriceBdt?: number;
 }
 
 /**
@@ -54,6 +56,7 @@ export interface PlaceOrderInput {
  */
 export async function placeOrderFor(input: PlaceOrderInput) {
   const { buyerId, product, quantity, deliveryAddress, phone, note, projectId } = input;
+  const priceBdt = input.unitPriceBdt ?? product.priceBdt;
 
   // Snapshot the road distance at order time, so the buyer keeps seeing it on
   // the order afterwards. Deliberately stored rather than re-routed on every
@@ -76,10 +79,10 @@ export async function placeOrderFor(input: PlaceOrderInput) {
         name: product.name,
         brand: product.brand,
         unit: product.unit,
-        priceBdt: product.priceBdt,
+        priceBdt,
       },
       quantity,
-      totalBdt: product.priceBdt * quantity,
+      totalBdt: priceBdt * quantity,
       deliveryAddress,
       phone,
       note,
@@ -106,7 +109,7 @@ export async function placeOrderFor(input: PlaceOrderInput) {
     type: NotificationType.ORDER,
     title: `New order, ${quantity} × ${product.name}`,
     body: `${buyer.name} ordered ${quantity} ${product.unit}${quantity > 1 ? "s" : ""} for ৳ ${(
-      product.priceBdt * quantity
+      priceBdt * quantity
     ).toLocaleString("en-US")}. Confirm it to start fulfilment.`,
     link: "/marketplace/orders",
     actorId: buyerId,

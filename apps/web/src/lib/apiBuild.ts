@@ -3,6 +3,9 @@ import type {
   InspectionTemplate,
   InspectionVerdict,
   Milestone,
+  QualityTest,
+  QualityTestInput,
+  ScheduleOutlook,
 } from "@buildora/shared";
 import { request } from "./api";
 
@@ -66,14 +69,31 @@ export async function fundMilestone(
   return res.data;
 }
 
-/** The contractor says a stage is finished and wants it inspected. */
+/**
+ * The contractor says a stage is finished and wants it inspected. Site photos
+ * are optional; when attached, the server runs an AI pre-screen of them.
+ */
 export async function claimMilestone(
+  token: string,
+  contractId: string,
+  milestoneId: string,
+  photoUrls: string[] = []
+): Promise<Milestone[]> {
+  const res = await request<{ data: { milestones: Milestone[] } }>(
+    `/api/build/${contractId}/milestones/${milestoneId}/claim`,
+    { method: "POST", headers: authed(token), body: JSON.stringify({ photoUrls }) }
+  );
+  return res.data.milestones;
+}
+
+/** Runs the photo pre-screen again, after a failed attempt. */
+export async function recheckClaimPhotos(
   token: string,
   contractId: string,
   milestoneId: string
 ): Promise<Milestone[]> {
   const res = await request<{ data: { milestones: Milestone[] } }>(
-    `/api/build/${contractId}/milestones/${milestoneId}/claim`,
+    `/api/build/${contractId}/milestones/${milestoneId}/photo-check`,
     { method: "POST", headers: authed(token) }
   );
   return res.data.milestones;
@@ -129,4 +149,56 @@ export async function updateMilestone(
     { method: "PATCH", headers: authed(token), body: JSON.stringify(body) }
   );
   return res.data.milestones;
+}
+
+/**
+ * GET /api/build/:id/outlook — the timeline, the projected handover date and
+ * the stages due on a wet day.
+ */
+export async function getScheduleOutlook(
+  token: string,
+  contractId: string
+): Promise<ScheduleOutlook> {
+  const res = await request<{ data: { outlook: ScheduleOutlook } }>(
+    `/api/build/${contractId}/outlook`,
+    { headers: authed(token) }
+  );
+  return res.data.outlook;
+}
+
+/** GET /api/build/:id/quality — the build's quality logbook, newest first. */
+export async function listQualityTests(token: string, contractId: string): Promise<QualityTest[]> {
+  const res = await request<{ data: { tests: QualityTest[] } }>(
+    `/api/build/${contractId}/quality`,
+    { headers: authed(token) }
+  );
+  return res.data.tests;
+}
+
+/** POST /api/build/:id/quality — the engineer records a test. */
+export async function recordQualityTest(
+  token: string,
+  contractId: string,
+  input: QualityTestInput
+): Promise<QualityTest> {
+  const res = await request<{ data: { test: QualityTest } }>(`/api/build/${contractId}/quality`, {
+    method: "POST",
+    headers: authed(token),
+    body: JSON.stringify(input),
+  });
+  return res.data.test;
+}
+
+/** POST /api/build/:id/quality/:testId/resolve — the engineer's note on a failed test. */
+export async function resolveQualityTest(
+  token: string,
+  contractId: string,
+  testId: string,
+  note: string
+): Promise<QualityTest> {
+  const res = await request<{ data: { test: QualityTest } }>(
+    `/api/build/${contractId}/quality/${testId}/resolve`,
+    { method: "POST", headers: authed(token), body: JSON.stringify({ note }) }
+  );
+  return res.data.test;
 }

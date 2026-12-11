@@ -268,6 +268,24 @@ export enum MilestoneStatus {
   RELEASED = "RELEASED",
 }
 
+/** Where the AI look at a stage's claim photos has got to. */
+export enum PhotoCheckStatus {
+  /** Photos were attached and the check is running. */
+  PENDING = "PENDING",
+  /** The check finished and its findings are stored. */
+  DONE = "DONE",
+  /** The photo reader couldn't be reached or gave no usable answer. */
+  FAILED = "FAILED",
+}
+
+/** Whether the claim photos show the stage the contractor says is finished. */
+export enum PhotoMatch {
+  YES = "YES",
+  NO = "NO",
+  /** The photos don't show enough to tell. */
+  UNCLEAR = "UNCLEAR",
+}
+
 /** An engineer's verdict on a milestone inspection. */
 export enum InspectionVerdict {
   PASS = "PASS",
@@ -502,6 +520,43 @@ export enum NotificationType {
   PROMOTION = "PROMOTION",
   /** A platform-wide notice sent by an admin (maintenance, policy, …). */
   SYSTEM = "SYSTEM",
+  /** A material you watch moved by more than the share you chose. */
+  PRICE_ALERT = "PRICE_ALERT",
+  /** A request for quotes reached you, a quote came in, or one was accepted. */
+  RFQ = "RFQ",
+  /** The land tax receipt in the vault is about to stop being current, or has. */
+  LAND_TAX = "LAND_TAX",
+  /** A warranty about to run out, maintenance falling due, or a warranty claim. */
+  AFTERCARE = "AFTERCARE",
+}
+
+/** A buyer's request for quotes on a list of materials. */
+export enum RfqStatus {
+  /** Taking quotes until the deadline; the quotes stay sealed until then. */
+  OPEN = "OPEN",
+  /** The buyer accepted a quote and its orders were placed. */
+  AWARDED = "AWARDED",
+  /** The buyer called it off. */
+  CANCELLED = "CANCELLED",
+}
+
+/** The site tests the engineer records in the quality logbook. */
+export enum QualityTestKind {
+  /** Workability of fresh concrete, measured on site before the pour. */
+  SLUMP = "SLUMP",
+  /** Crushing strength of specimens at 7 days: an early warning. */
+  STRENGTH_7 = "STRENGTH_7",
+  /** Crushing strength at 28 days: the acceptance test. */
+  STRENGTH_28 = "STRENGTH_28",
+  /** Concrete cover over the reinforcement, measured before the pour. */
+  REBAR_COVER = "REBAR_COVER",
+}
+
+export enum QuoteStatus {
+  SUBMITTED = "SUBMITTED",
+  ACCEPTED = "ACCEPTED",
+  /** The buyer accepted someone else's quote. */
+  NOT_CHOSEN = "NOT_CHOSEN",
 }
 
 /**
@@ -721,4 +776,32 @@ export enum CostComponentKind {
   LABOUR = "LABOUR",
   /** Plant, formwork, overhead — moves with neither materials nor wages. */
   FIXED = "FIXED",
+}
+
+/** A land paper kept in a project's vault, matched to the RAJUK checklist. */
+export enum LandDocKind {
+  /** Deed of ownership (dolil). */
+  DEED = "DEED",
+  /** Record of rights (CS/SA/RS/BS or city jorip). */
+  KHATIAN = "KHATIAN",
+  /** Mutation (namjari) certificate: the khatian moved into the owner's name. */
+  MUTATION = "MUTATION",
+  /** Land development tax (bhumi kor) receipt. */
+  TAX_RECEIPT = "TAX_RECEIPT",
+  /** Mouza map showing where the plot sits. */
+  MOUZA_MAP = "MOUZA_MAP",
+  /** Non-encumbrance certificate: no mortgage or claim on the plot. */
+  NON_ENCUMBRANCE = "NON_ENCUMBRANCE",
+}
+
+/** Where the AI reading of a land paper has got to. */
+export enum LandReadStatus {
+  /** No reader configured: the owner types the details. */
+  NOT_READ = "NOT_READ",
+  READING = "READING",
+  READ = "READ",
+  /** Read, but the paper was illegible or not a land document. */
+  UNREADABLE = "UNREADABLE",
+  /** The reader couldn't be reached; it can be tried again. */
+  FAILED = "FAILED",
 }

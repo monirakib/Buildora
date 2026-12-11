@@ -11,6 +11,7 @@ import {
   priceEmbeddingText,
 } from "./embeddings";
 import { PRICE_SOURCES, fetchSource } from "./priceSources";
+import { pricesChanged } from "./priceWatch";
 
 /**
  * The weekly price refresh.
@@ -327,6 +328,7 @@ export async function runPriceRefresh(opts: {
     run.status = scraped.failed.length > 0 ? "PARTIAL" : "OK";
     run.finishedAt = new Date();
     await run.save();
+    if (run.pricesWritten > 0) pricesChanged();
 
     console.log(
       `[prices] refresh ${run.status}: ${run.pricesWritten} prices, ${embedded} embedded` +

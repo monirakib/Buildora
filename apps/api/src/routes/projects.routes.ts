@@ -41,9 +41,11 @@ import { getProjectBuild } from "../controllers/build.controller";
 import {
   createSiteDiaryEntry,
   deleteSiteDiaryEntry,
+  draftDiaryFromVoice,
   getDiaryDigest,
   getSiteForecast,
   listSiteDiary,
+  readDiaryAudio,
   updateSiteDiaryEntry,
 } from "../controllers/sitediary.controller";
 import {
@@ -69,6 +71,27 @@ import {
   getProjectShare,
 } from "../controllers/publicshare.controller";
 import { acceptHandover, getHandover, saveHandover } from "../controllers/handover.controller";
+import {
+  issueCertificate,
+  listCertificates,
+  revokeCertificate,
+  sendCertificate,
+} from "../controllers/certificate.controller";
+import {
+  addLandDoc,
+  listLandDocs,
+  removeLandDoc,
+  rereadLandDoc,
+  updateLandDoc,
+} from "../controllers/landVault.controller";
+import {
+  addMaintenanceTask,
+  completeMaintenanceTask,
+  getAftercare,
+  makeWarrantyClaim,
+  removeMaintenanceTask,
+  resolveWarrantyClaim,
+} from "../controllers/aftercare.controller";
 import { requireAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/roles";
 import { requireVerified } from "../middleware/verified";
@@ -136,9 +159,29 @@ projectsRouter.delete("/:id/attendance/:checkInId", deleteCheckIn);
 projectsRouter.get("/:id/share", getProjectShare);
 projectsRouter.post("/:id/share", enableProjectShare);
 projectsRouter.delete("/:id/share", disableProjectShare);
+// Progress certificates for a bank (owner only; checked in the handler). Sending
+// is limited per certificate, and each send is one email to one address.
+projectsRouter.get("/:id/certificates", listCertificates);
+projectsRouter.post("/:id/certificates", issueCertificate);
+projectsRouter.post("/:id/certificates/:certId/revoke", revokeCertificate);
+projectsRouter.post("/:id/certificates/:certId/send", sendCertificate);
+// The land document vault. Adding a paper and reading it again both send it
+// to Gemini, so both count against the AI budget.
+projectsRouter.get("/:id/land-docs", listLandDocs);
+projectsRouter.post("/:id/land-docs", aiDailyBudget, addLandDoc);
+projectsRouter.patch("/:id/land-docs/:docId", updateLandDoc);
+projectsRouter.post("/:id/land-docs/:docId/read", aiInlineLimit, aiDailyBudget, rereadLandDoc);
+projectsRouter.delete("/:id/land-docs/:docId", removeLandDoc);
 projectsRouter.get("/:id/handover", getHandover);
 projectsRouter.put("/:id/handover", saveHandover);
 projectsRouter.post("/:id/handover/accept", acceptHandover);
+// Aftercare once the handover is accepted (owner only; checked in the handler).
+projectsRouter.get("/:id/aftercare", getAftercare);
+projectsRouter.post("/:id/aftercare/tasks", addMaintenanceTask);
+projectsRouter.post("/:id/aftercare/tasks/:taskId/done", completeMaintenanceTask);
+projectsRouter.delete("/:id/aftercare/tasks/:taskId", removeMaintenanceTask);
+projectsRouter.post("/:id/aftercare/claims", makeWarrantyClaim);
+projectsRouter.post("/:id/aftercare/claims/:claimId/resolve", resolveWarrantyClaim);
 projectsRouter.post("/:id/ecps/advance", advanceEcpsApplication);
 
 // 2D floor plans — one per level (participants view, architect edits).
@@ -187,6 +230,15 @@ projectsRouter.get("/:id/diary/forecast", getSiteForecast);
 projectsRouter.get("/:id/diary/digest", aiInlineLimit, aiDailyBudget, getDiaryDigest);
 projectsRouter.get("/:id/diary", listSiteDiary);
 projectsRouter.post("/:id/diary", createSiteDiaryEntry);
+// Spoken report -> transcript -> a draft for the form. The limiters run
+// before the upload is read, so a refused caller costs no bandwidth.
+projectsRouter.post(
+  "/:id/diary/voice",
+  aiInlineLimit,
+  aiDailyBudget,
+  readDiaryAudio,
+  draftDiaryFromVoice
+);
 projectsRouter.patch("/:id/diary/:entryId", updateSiteDiaryEntry);
 projectsRouter.delete("/:id/diary/:entryId", deleteSiteDiaryEntry);
 

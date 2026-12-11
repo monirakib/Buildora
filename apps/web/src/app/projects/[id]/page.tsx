@@ -40,6 +40,7 @@ import { ProposalsSection } from "@/components/project/ProposalsSection";
 import { ContractSection } from "@/components/project/ContractSection";
 import { EcpsSection } from "@/components/project/EcpsSection";
 import { PermitApplicationsSection } from "@/components/project/PermitApplicationsSection";
+import { LandVaultSection } from "@/components/project/LandVaultSection";
 import { StructuralSection } from "@/components/project/StructuralSection";
 import { DesignMaterialsSection } from "@/components/project/DesignMaterialsSection";
 import { DesignStudioCard } from "@/components/project/DesignStudioCard";
@@ -50,6 +51,7 @@ import { BuildSection } from "@/components/project/BuildSection";
 import { ChangeOrderSection } from "@/components/project/ChangeOrderSection";
 import { DisputeSection } from "@/components/project/DisputeSection";
 import { HandoverSection } from "@/components/project/HandoverSection";
+import { AftercareSection } from "@/components/project/AftercareSection";
 import { AttendanceSection } from "@/components/project/AttendanceSection";
 import { EstimateSection } from "@/components/project/EstimateSection";
 import { ShareSection } from "@/components/project/ShareSection";
@@ -63,12 +65,9 @@ import {
   type PhaseKey,
   type ProjectSnapshot,
 } from "@/components/project/hub/phases";
-import { TAB_LABELS, TAB_ORDER, parseTab, type TabKey } from "@/components/project/hub/tabs";
-import {
-  buildingTypeLabels,
-  projectStatusLabels,
-  projectStatusStyles,
-} from "@/components/app/projectStatus";
+import { TAB_ORDER, parseTab, type TabKey } from "@/components/project/hub/tabs";
+import { buildingTypeLabels, projectStatusStyles } from "@/components/app/projectStatus";
+import { useT } from "@/lib/i18n/useT";
 import { LoadError } from "@/components/ui/LoadError";
 import { isNotVisible } from "@/lib/api";
 
@@ -122,6 +121,7 @@ export default function ProjectDetailPage() {
   const token = useSession((s) => s.token);
   // False until the login has been restored after a page load (see SessionSync).
   const bootstrapped = useSession((s) => s.bootstrapped);
+  const { t } = useT();
 
   const [project, setProject] = useState<Project | null>(null);
   const [contract, setContract] = useState<Contract | null>(null);
@@ -391,7 +391,7 @@ export default function ProjectDetailPage() {
     const phase = (progress.phases as Record<string, (typeof progress.phases)["architect"]>)[key];
     return {
       key,
-      label: TAB_LABELS[key],
+      label: t(`tab.${key}`),
       fraction: incomplete ? undefined : phase?.fraction,
       locked: !incomplete && phase ? !phase.unlocked : false,
       needsYou: !incomplete && (phase?.needsYou ?? false),
@@ -436,7 +436,7 @@ export default function ProjectDetailPage() {
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-bold ${projectStatusStyles[project.status]}`}
                 >
-                  {projectStatusLabels[project.status]}
+                  {t(`status.${project.status}`)}
                 </span>
                 <p className="text-sm text-stone-500 dark:text-slate-500">
                   {project.areaName} ·{" "}
@@ -513,7 +513,7 @@ export default function ProjectDetailPage() {
           {/* Tab content ------------------------------------------------- */}
           <div className="flex flex-col gap-10 pt-2">
             {activeLocked ? (
-              <LockedTab reason={activePhase?.blockedReason} label={TAB_LABELS[tab]} />
+              <LockedTab reason={activePhase?.blockedReason} label={t(`tab.${tab}`)} />
             ) : (
               <>
                 {tab === "overview" && (
@@ -584,6 +584,8 @@ export default function ProjectDetailPage() {
 
                 {tab === "rajuk" && (
                   <div className="flex flex-col gap-8">
+                    {/* The vault decides for itself who may see it (owner, architect, engineer). */}
+                    <LandVaultSection projectId={project.id} token={token} />
                     <PermitApplicationsSection
                       project={project}
                       token={token}
@@ -666,6 +668,11 @@ export default function ProjectDetailPage() {
                       isOwner={isOwner}
                       onChanged={load}
                     />
+                    {/* Keyed on status: accepting the handover completes the project,
+                        which remounts this so aftercare appears straight away. */}
+                    {isOwner && (
+                      <AftercareSection key={project.status} projectId={project.id} token={token} />
+                    )}
                     <DocumentsSection
                       projectId={project.id}
                       token={token}

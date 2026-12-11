@@ -16,6 +16,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: "/",
       disallow: [
         "/p/", // Unguessable share links. Indexing one would defeat the point.
+        "/c/", // Certificate checks, protected the same way.
         "/account",
         "/admin",
         "/dashboard",

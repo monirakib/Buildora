@@ -1,5 +1,5 @@
 import { Schema, model, Types } from "mongoose";
-import { InspectionVerdict, MilestoneStatus } from "@buildora/shared";
+import { InspectionVerdict, MilestoneStatus, PhotoCheckStatus, PhotoMatch } from "@buildora/shared";
 import { protectLedger, type LedgerProtected } from "../services/ledgerIntegrity";
 
 /**
@@ -41,6 +41,17 @@ export interface InspectionDoc {
   inspectedAt: Date;
 }
 
+/** The AI pre-screen of a claim's photos; see services/sitePhotoCheck.ts. */
+export interface SitePhotoCheckDoc {
+  status: PhotoCheckStatus;
+  stageSeen?: string;
+  matchesClaim?: PhotoMatch;
+  reason?: string;
+  hazards: string[];
+  error?: string;
+  checkedAt?: Date;
+}
+
 export interface MilestoneDoc extends LedgerProtected {
   buildContract: Types.ObjectId;
   project: Types.ObjectId;
@@ -52,6 +63,9 @@ export interface MilestoneDoc extends LedgerProtected {
   targetDate?: Date;
   status: MilestoneStatus;
   claimedAt?: Date;
+  /** Site photos attached to the latest claim (the contractor's own uploads). */
+  claimPhotoUrls: string[];
+  photoCheck?: SitePhotoCheckDoc;
   releasedAt?: Date;
   releasedAmountBdt?: number;
   inspections: InspectionDoc[];
@@ -93,6 +107,21 @@ const inspectionSchema = new Schema<InspectionDoc>({
   inspectedAt: { type: Date, default: Date.now },
 });
 
+// Not part of the ledger seal: it's advice for the engineer, not a figure that
+// moves money, so it is written with a plain update (see sitePhotoCheck.ts).
+const sitePhotoCheckSchema = new Schema<SitePhotoCheckDoc>(
+  {
+    status: { type: String, enum: Object.values(PhotoCheckStatus), required: true },
+    stageSeen: { type: String, trim: true, maxlength: 120 },
+    matchesClaim: { type: String, enum: Object.values(PhotoMatch) },
+    reason: { type: String, trim: true, maxlength: 400 },
+    hazards: { type: [String], default: [] },
+    error: { type: String, trim: true, maxlength: 200 },
+    checkedAt: { type: Date },
+  },
+  { _id: false }
+);
+
 const milestoneSchema = new Schema<MilestoneDoc>(
   {
     buildContract: {
@@ -115,6 +144,8 @@ const milestoneSchema = new Schema<MilestoneDoc>(
       required: true,
     },
     claimedAt: { type: Date },
+    claimPhotoUrls: { type: [String], default: [] },
+    photoCheck: { type: sitePhotoCheckSchema, default: undefined },
     releasedAt: { type: Date },
     releasedAmountBdt: { type: Number, min: 0 },
     inspections: { type: [inspectionSchema], default: [] },

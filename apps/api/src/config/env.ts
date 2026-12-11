@@ -113,6 +113,9 @@ const envSchema = z.object({
   // because it's fast and speaks the OpenAI format the app is written in.
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default("openai/gpt-oss-120b"),
+  // Speech to text for the voice site diary, on the same Groq key. The full
+  // large-v3 model is used because it handles Bangla better than the turbo one.
+  GROQ_WHISPER_MODEL: z.string().default("whisper-large-v3"),
   // Google Gemini — key from https://aistudio.google.com. The fallback for
   // chat, and the only provider for reading NID cards, since that needs vision.
   GEMINI_API_KEY: z.string().optional(),
@@ -198,6 +201,15 @@ const envSchema = z.object({
   // switch to flip when an external cron is doing the job and you would rather
   // not have both.
   PRICE_REFRESH_CRON: z
+    .string()
+    .default("true")
+    .transform((v) => v !== "false"),
+  // The daily reminders (land tax, warranties): see services/reminders.ts.
+  // REMINDER_SECRET unlocks POST /api/reminders/run for an external scheduler;
+  // unset, that endpoint refuses everyone. REMINDER_CRON=false stops the
+  // in-process daily timer.
+  REMINDER_SECRET: z.string().optional(),
+  REMINDER_CRON: z
     .string()
     .default("true")
     .transform((v) => v !== "false"),

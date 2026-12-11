@@ -135,6 +135,8 @@ export interface WeatherForecastDay {
   windMaxKph: number;
   weatherCode: number;
   description: string;
+  /** The highest chance of rain during the day, 0-100, when the forecast has it. */
+  rainChancePct?: number;
   /** Set when the rainfall is enough to change what the site should do. */
   advisory?: string;
 }
@@ -201,4 +203,23 @@ export function weatherAdvisory(rainfallMm: number, windMaxKph: number): string 
     return "High wind — hold off on lifting and scaffolding";
   }
   return undefined;
+}
+
+/**
+ * A diary entry drafted from a spoken report (the voice site diary). Nothing
+ * is saved: the form is filled with it, and the supervisor edits and saves.
+ */
+export interface DiaryVoiceDraft {
+  /** What Whisper heard, word for word, so the supervisor can check it. */
+  transcript: string;
+  workDone: string;
+  labour: LabourCount[];
+  materials: MaterialUsed[];
+  equipment?: string;
+  issues?: string;
+  /**
+   * False when no model could sort the report into fields: the transcript is
+   * then put in "work done" as it was spoken.
+   */
+  structured: boolean;
 }

@@ -58,6 +58,8 @@ interface DailyWeather {
   rainfallMm: number;
   windMaxKph: number;
   weatherCode: number;
+  /** The highest chance of rain in the day, 0-100. Only forecasts have it. */
+  rainChancePct?: number;
 }
 
 interface OpenMeteoResponse {
@@ -68,6 +70,7 @@ interface OpenMeteoResponse {
     temperature_2m_min?: (number | null)[];
     precipitation_sum?: (number | null)[];
     wind_speed_10m_max?: (number | null)[];
+    precipitation_probability_max?: (number | null)[];
   };
   error?: boolean;
   reason?: string;
@@ -129,6 +132,7 @@ function parseDaily(body: OpenMeteoResponse): DailyWeather[] {
     const tempMin = daily.temperature_2m_min?.[i];
     const rain = daily.precipitation_sum?.[i];
     const wind = daily.wind_speed_10m_max?.[i];
+    const chance = daily.precipitation_probability_max?.[i];
 
     // A day with no temperature reading is a gap in the model, not a dry day —
     // skip it rather than recording zeroes that would read as real measurements.
@@ -144,6 +148,7 @@ function parseDaily(body: OpenMeteoResponse): DailyWeather[] {
       rainfallMm: typeof rain === "number" ? Math.round(rain * 10) / 10 : 0,
       windMaxKph: typeof wind === "number" ? Math.round(wind) : 0,
       weatherCode: typeof code === "number" ? code : 0,
+      rainChancePct: typeof chance === "number" ? Math.round(chance) : undefined,
     });
   });
   return rows;
@@ -173,7 +178,11 @@ async function fetchRange(
   const query = new URLSearchParams({
     latitude: lat.toFixed(4),
     longitude: lng.toFixed(4),
-    daily: DAILY_FIELDS,
+    // A chance of rain only exists for a forecast; the archive has measurements.
+    daily:
+      source === WeatherSource.FORECAST
+        ? `${DAILY_FIELDS},precipitation_probability_max`
+        : DAILY_FIELDS,
     timezone: "Asia/Dhaka",
     start_date: startDate,
     end_date: endDate,
@@ -246,6 +255,7 @@ export async function getForecast(
     windMaxKph: day.windMaxKph,
     weatherCode: day.weatherCode,
     description: weatherDescription(day.weatherCode),
+    rainChancePct: day.rainChancePct,
     advisory: weatherAdvisory(day.rainfallMm, day.windMaxKph),
   }));
 }

@@ -52,6 +52,29 @@ export function sniffFileKind(buf: Buffer): FileKind | null {
   return null;
 }
 
+/** Recorded audio the voice diary accepts, named by the file extension it is sent as. */
+export type AudioKind = "webm" | "ogg" | "wav" | "mp3" | "m4a";
+
+/**
+ * Works out what a voice recording is from its first bytes. Browsers record
+ * WebM (Chrome, Firefox, Android) or MP4/M4A (Safari, iPhone); the others are
+ * here for uploaded voice notes.
+ */
+export function sniffAudioKind(buf: Buffer): AudioKind | null {
+  if (buf.length >= 4 && buf.subarray(0, 4).equals(Buffer.from("1a45dfa3", "hex"))) return "webm";
+  if (hasText(buf, 0, "OggS")) return "ogg";
+  if (hasText(buf, 0, "RIFF") && hasText(buf, 8, "WAVE")) return "wav";
+  if (hasText(buf, 0, "ID3") || (buf[0] === 0xff && (buf[1]! & 0xe0) === 0xe0)) return "mp3";
+  // MP4 audio is an ISO "ftyp" file, like HEIC photos; those brands are images.
+  if (hasText(buf, 4, "ftyp")) {
+    const brand = buf.toString("latin1", 8, 12);
+    if (!["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif", "avis"].includes(brand)) {
+      return "m4a";
+    }
+  }
+  return null;
+}
+
 /**
  * Express middleware, placed right after multer: refuses the upload unless the
  * file's real kind is one of `allowed`. With no file attached it does nothing,
