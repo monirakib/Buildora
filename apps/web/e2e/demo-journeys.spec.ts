@@ -187,6 +187,72 @@ test("the architect places a generated fridge and a spiral stair, and both are s
   expect(after[1]).toMatchObject({ shape: "spiral", flip: true });
 });
 
+test("the architect adds a terrace to a room, and it is still open to the sky after a reload", async ({
+  browser,
+}) => {
+  const architect = await signIn(browser, "demo_architect");
+  const project = await openProject(architect, "Lakeview Family House");
+  await architect.goto(`${project}/studio`);
+  await expect(architect.locator("#boot")).toHaveClass(/off/);
+
+  type Element = { id: string; type: string; host?: string };
+  type Studio = {
+    BDS: {
+      project: { active: number; floors: { elements: Element[]; roomMeta: { name?: string; open?: boolean }[] }[] };
+      refreshAll(): void;
+      view2d: { fit2D(): void; w2s(p: number[]): number[] };
+    };
+  };
+  // A new room well away from the rest of the drawing, so nothing is in the way.
+  await architect.locator('[data-view="2d"]').click();
+  await architect.evaluate(() => {
+    const { BDS } = window as unknown as Studio;
+    const floor = BDS.project.floors[BDS.project.active]!;
+    const corners = [[200, 200], [212, 200], [212, 208], [200, 208]];
+    corners.forEach((a, i) =>
+      floor.elements.push({ id: `terrace-test-${i}`, type: "wall", a, b: corners[(i + 1) % 4], t: 0.4, h: 10, mat: "plaster" } as never)
+    );
+    BDS.refreshAll();
+    BDS.view2d.fit2D();
+  });
+  const canvas = architect.locator("#c2d");
+  const [sx, sy] = await architect.evaluate(() => (window as unknown as Studio).BDS.view2d.w2s([206, 204]));
+  await canvas.click({ position: { x: sx!, y: sy! } });
+  await architect.getByText("Properties", { exact: true }).click();
+
+  const floorNow = () =>
+    architect.evaluate(() => {
+      const { BDS } = window as unknown as Studio;
+      const f = BDS.project.floors[BDS.project.active]!;
+      return { elements: f.elements, roomMeta: f.roomMeta };
+    });
+  const before = (await floorNow()).elements.length;
+
+  // The room offers a terrace, on a side with a straight wall, with a door by default.
+  await expect(architect.locator("#terSide")).toBeVisible();
+  await architect.locator("#terSide").selectOption("bottom");
+  await architect.locator("#terDepth").fill("8");
+  await architect.locator("#terEdge").selectOption("glass");
+  await architect.locator("#addTerrace").click();
+  await expect(architect.locator("#toast")).toContainText("Terrace added");
+
+  // Three walls and a door, and a roofless room called Terrace.
+  const built = await floorNow();
+  const added = built.elements.slice(before);
+  expect(added.map((e) => e.type).sort()).toEqual(["door", "wall", "wall", "wall"]);
+  expect(built.roomMeta).toContainEqual(expect.objectContaining({ name: "Terrace", open: true }));
+
+  // Saved, and read back from the database with the flag kept.
+  const saved = architect.waitForResponse(
+    (r) => r.url().includes("/studio") && r.request().method() === "PUT" && r.ok()
+  );
+  await architect.locator("#saveBtn").click();
+  await saved;
+  await architect.reload();
+  await expect(architect.locator("#boot")).toHaveClass(/off/);
+  expect((await floorNow()).roomMeta).toContainEqual(expect.objectContaining({ name: "Terrace", open: true }));
+});
+
 test("the architect furnishes a new room with one button", async ({ browser }) => {
   const architect = await signIn(browser, "demo_architect");
   const project = await openProject(architect, "Lakeview Family House");

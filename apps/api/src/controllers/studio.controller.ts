@@ -171,6 +171,9 @@ const roomMetaSchema = z.object({
   c: point,
   name: z.string().max(200).optional(),
   mat: matName.nullable().optional(),
+  // A room with no roof, like a terrace. Absent means roofed; as with the stair
+  // fields, a key left out of this list would be dropped on save.
+  open: z.boolean().optional(),
 });
 
 const floorSchema = z.object({

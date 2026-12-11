@@ -59,6 +59,7 @@ import { STICK_RADIUS, dragLook, startingView, stickValue, toSideways, walkFov }
 import { BODY, doorAngle, doorReach, groundUnder, swingDoor, walk, wallPieces } from "../../lib/walkPhysics";
 import { MODELS, MODEL_BY_ID, catalogRow } from "./models";
 import { plan as planSymbols, bar as barBetween } from "./models/helpers";
+import { TERRACE_SIDES, terraceEdge, terraceCorners, boxOf, terraceBlocked } from "./terrace";
 
 /**
  * Start the studio inside `root` and return the function that shuts it down.
@@ -2255,7 +2256,7 @@ function rebuild3D(){
         under.castShadow = false;      // as the slab itself: no change to the light
         grp.add(under);
       }
-      if (showCfg.ceilings) grp.add(buildSlab(r, elev + f.height, f.ceilMat, .35, true, ceilCuts));
+      if (showCfg.ceilings && !(r.meta && r.meta.open)) grp.add(buildSlab(r, elev + f.height, f.ceilMat, .35, true, ceilCuts));
       if (isActive && showCfg.dims){
         const lb = makeLabel(r.name + '\n' + U.fmtArea(r.area),
           { bg:PAL.labelBg, fg:PAL.labelFg, size:1.5, border:PAL.labelLine });
@@ -3836,6 +3837,64 @@ function addRoomRect(a, b, name){
   floor().roomMeta.push({ c: centre, name: name || guessRoomName((x1-x0)*(z1-z0)), mat: null });
   return centre;
 }
+/**
+ * What the "Add terrace" form on a room is set to. Plain state, not part of the
+ * drawing, so changing it is not an edit and does not touch undo or the save.
+ */
+const terraceOpts = { side: 'top', depth: 6, edge: 'parapet', door: true };
+
+/**
+ * Builds an open terrace against one wall of `room`: three new walls (a
+ * parapet, or a glass railing) that meet the room's wall at both ends, a room
+ * named Terrace that the studio then detects inside them, and a door through
+ * the room's wall if asked. The terrace has no roof (see `open` below).
+ * Returns where its middle is, or null if it could not be built.
+ */
+function addTerrace(room, o){
+  const edge = terraceEdge(room.poly, o.side);
+  if (!edge){ toast('That side of the room has no straight wall to build against'); return null; }
+  const corners = terraceCorners(edge, clamp(o.depth, 3, 20));
+  const box = boxOf(corners);
+  if (terraceBlocked(box, rooms().map(r => r.poly), walls().map(w => [w.a, w.b]))){
+    toast('No free space there: another room or a wall is in the way');
+    return null;
+  }
+
+  beginChange();
+  const style = o.edge === 'glass' ? { t: .2, mat: 'glass' } : { t: .5, mat: 'concrete' };
+  const built = [0, 1, 2].map(i => {
+    const w = addWall(corners[i], corners[i + 1], style.t);
+    w.mat = style.mat; w.h = 3.5;          // waist high, like the Parapet preset
+    return w;
+  });
+  const centre = [(box.x0 + box.x1)/2, (box.z0 + box.z1)/2];
+  const taken = floor().roomMeta.filter(m => /^Terrace/.test(m.name || '')).length;
+  floor().roomMeta.push({ c: centre, name: taken ? 'Terrace ' + (taken + 1) : 'Terrace', mat: 'tile', open: true });
+
+  // A door in the room's wall, at the first clear spot from the middle outwards.
+  let door = null;
+  if (o.door){
+    for (const f of [.5, .3, .7, .15, .85]){
+      const along = edge.lo + (edge.hi - edge.lo)*f;
+      const pt = edge.axis === 1 ? [along, edge.at] : [edge.at, along];
+      const host = walls().find(w => !built.includes(w) && projSeg(pt, w.a, w.b).d < .05);
+      if (!host) continue;
+      const off = V.dist(host.a, pt), L = wallLen(host);
+      if (off < DEF.doorW/2 + .3 || off > L - DEF.doorW/2 - .3) continue;
+      if (openingsOf(host.id).some(op => Math.abs(op.off - off) < (op.w + DEF.doorW)/2 + .3)) continue;
+      door = addOpening('door', host, off/L);
+      if (door) break;
+    }
+  }
+
+  invalidateRooms();
+  const made = roomAt(centre);
+  sel = null; selRoom = made ? { c: made.c.slice() } : null;
+  commit();
+  toast(o.door && !door ? 'Terrace added. There was no clear stretch of wall for a door' : 'Terrace added' + (door ? ' with a door' : ''));
+  return centre;
+}
+
 function addOpening(type, wall, t){
   const L = wallLen(wall);
   const w = type === 'door' ? DEF.doorW : DEF.winW;
@@ -4705,6 +4764,7 @@ function renderProps(force){
     h += fRead('Volume', U.fmtVol(r.area*floor().height));
     h += `</div>`;
     h += `<div class="sec"><div class="sec-t">Floor finish</div>${matGrid('floor', () => r.mat || floor().floorMat)}</div>`;
+    h += terraceSection(r);
     h += `<div class="note"><span class="i">i</span><div>This room was detected automatically from the closed wall loop. Move a wall and the area updates live.</div></div>`;
   }
   else {
@@ -4744,6 +4804,7 @@ function renderProps(force){
   }
   b.innerHTML = h;
   mountFields();
+  wireTerrace(b);
   mountMatGrid(b, (id, forWhat) => {
     if (forWhat === 'ceil'){ floor().ceilMat = id; }
     else if (el){ el.mat = id; }
@@ -4808,6 +4869,47 @@ function setStairShape(el, shape){
   if (shape === 'spiral'){ el.w = clamp(el.w, 4, 8); el.run = el.w; }
   else if (shape === 'straight'){ el.w = clamp(el.w, 2.5, 5); el.run = Math.max(6, Math.round(n*0.92)); }
   else { el.w = Math.max(el.w || 0, shape === 'l' ? 8 : 7); el.run = Math.max(el.run || 0, 11); }
+}
+
+/**
+ * The room panel's terrace controls: whether this room is open to the sky, and
+ * a form that builds a terrace against one of its walls. Only the sides with a
+ * straight wall to build against are offered. The form's values live in
+ * `terraceOpts` and nothing is changed until the button is pressed.
+ */
+function terraceSection(r){
+  const sides = TERRACE_SIDES.filter(([id]) => terraceEdge(r.poly, id));
+  let h = `<div class="sec"><div class="sec-t">Terrace</div>`;
+  h += fToggle('Open to the sky (no roof)', () => !!(r.meta && r.meta.open), v => setRoomMeta(r, { open: v || undefined }));
+  if (!sides.length){
+    return h + `<div class="note"><span class="i">i</span><div>This room has no straight wall facing the top, bottom, left or right of the plan, so a terrace cannot be built against it.</div></div></div>`;
+  }
+  if (!sides.some(s => s[0] === terraceOpts.side)) terraceOpts.side = sides[0][0];
+  const options = list => list.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('');
+  h += `<div class="field"><label>Side</label><select class="inp" id="terSide">${options(sides)}</select></div>`;
+  h += `<div class="field"><label>Depth</label><div class="inp-wrap">
+      <input class="inp" type="number" id="terDepth" step="${U.unit === 'm' ? .1 : .5}" value="${+U.toDisp(terraceOpts.depth).toFixed(2)}">
+      <span class="unit">${U.unit}</span></div></div>`;
+  h += `<div class="field"><label>Edge</label><select class="inp" id="terEdge">${options([['parapet', 'Parapet'], ['glass', 'Glass rail']])}</select></div>`;
+  h += `<div class="field"><label>Door from this room</label><div class="toggle${terraceOpts.door ? ' on' : ''}" id="terDoor"></div></div>`;
+  h += `<button class="btn" id="addTerrace" style="width:100%;justify-content:center;margin-top:8px">Add terrace</button></div>`;
+  return h;
+}
+function wireTerrace(b){
+  const add = b.querySelector('#addTerrace');
+  if (!add) return;
+  const side = b.querySelector('#terSide'), edge = b.querySelector('#terEdge'), door = b.querySelector('#terDoor'), depth = b.querySelector('#terDepth');
+  side.value = terraceOpts.side;
+  edge.value = terraceOpts.edge;
+  side.onchange = () => { terraceOpts.side = side.value; };
+  edge.onchange = () => { terraceOpts.edge = edge.value; };
+  door.onclick = () => { terraceOpts.door = !terraceOpts.door; door.classList.toggle('on', terraceOpts.door); };
+  depth.oninput = () => { const v = parseFloat(depth.value); if (!isNaN(v)) terraceOpts.depth = clamp(U.fromDisp(v), 3, 20); };
+  add.onclick = () => {
+    const r = selRoom && rooms().find(r => V.dist(r.c, selRoom.c) < 1.5);
+    if (!r) return;
+    if (addTerrace(r, terraceOpts)) renderProps(true);
+  };
 }
 
 function stairCutNote(el){
@@ -5740,8 +5842,9 @@ function renderAI(){
 // The server asks a model what each empty room should hold; lib/furnishRoom
 // decides where the pieces go. Rooms that already have furniture are left
 // alone, and one Undo takes it all back.
+// A terrace is left out: the pieces on offer are indoor furniture.
 const emptyRooms = () => rooms().filter(r =>
-  !els().some(e => e.type === 'furniture' && pointInPoly([e.x, e.z], r.poly)));
+  !(r.meta && r.meta.open) && !els().some(e => e.type === 'furniture' && pointInPoly([e.x, e.z], r.poly)));
 
 /** Doorways, windows, stairs and columns on this floor: furniture keeps off them. */
 function keepClear(){
