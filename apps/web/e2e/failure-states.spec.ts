@@ -79,7 +79,8 @@ test("the studio says so when the browser can't draw 3D", async () => {
   await page.goto(`${project}/studio`);
 
   await expect(page.getByText("3D can't start in this browser")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to project" })).toBeVisible();
+  // The message's own way out: the toolbar's back arrow is under the message.
+  await expect(page.locator("#boot").getByRole("link", { name: "Back to project" })).toBeVisible();
   await page.close();
 });
 
