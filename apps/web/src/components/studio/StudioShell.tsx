@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { StudioDesign, StudioLoadResult, StudioVersionSummary } from "@buildora/shared";
 import { deleteFloorPlan, listFloorPlans, saveFloorPlan } from "@/lib/apiFloorPlans";
 import {
@@ -133,6 +134,16 @@ export function StudioShell({ projectId }: { projectId: string }) {
 
         {/* ══════════ TOP BAR ══════════ */}
         <header className="topbar">
+          {/* The studio fills the screen with no site header above it, so this
+              is the way back out. Unmounting saves anything still unsaved. */}
+          <Link
+            className="icon-btn back-btn"
+            href={`/projects/${projectId}`}
+            title="Back to project"
+            aria-label="Back to project"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+          </Link>
           <div className="brand"><div className="mark">A</div><span>Design Studio</span></div>
           <div className="vdiv"></div>
           <input id="projName" defaultValue="Modern Villa" spellCheck="false" />
@@ -263,6 +274,7 @@ export function StudioShell({ projectId }: { projectId: string }) {
               </div>
               <div className="walk-hud" id="walkHud">
                 <div className="big">Walk mode</div>
+                {/* Rewritten by the engine, which knows whether this person may edit. */}
                 <div className="sm">Click to look around · W A S D to move · Shift to run · T / G to change floor · Esc to exit</div>
               </div>
               {/* Walking on a touch screen. */}
@@ -284,6 +296,20 @@ export function StudioShell({ projectId }: { projectId: string }) {
               <div className="walk-floors" id="walkFloors">
                 <button type="button" className="btn" id="walkUp">▲ Upstairs <kbd className="walk-key">T</kbd></button>
                 <button type="button" className="btn" id="walkDown">▼ Downstairs <kbd className="walk-key">G</kbd></button>
+              </div>
+              {/* Walking with a mouse: the dot you aim with, and the name of what it is on. */}
+              <div className="walk-aim" aria-hidden="true">
+                <span className="walk-aim-dot"></span>
+                <span className="walk-aim-name" id="walkAimName"></span>
+              </div>
+              {/* Walking: change the picked object without leaving the walk. The
+                  engine shows it only while something is picked. */}
+              <div className="walk-edit" id="walkEdit">
+                <span className="walk-edit-name" id="walkEditName"></span>
+                <button type="button" className="btn sm" id="walkTurn">⟳ Rotate <kbd className="walk-key">R</kbd></button>
+                <button type="button" className="btn sm" id="walkAlign">Realign <kbd className="walk-key">F</kbd></button>
+                <button type="button" className="btn sm danger" id="walkRemove">Remove <kbd className="walk-key">Del</kbd></button>
+                <button type="button" className="btn sm ghost" id="walkDeselect" aria-label="Let go of this object">✕</button>
               </div>
             </div>
           </main>

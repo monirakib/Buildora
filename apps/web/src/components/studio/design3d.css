@@ -245,6 +245,9 @@
 #bds-root .icon-btn{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;
   color:var(--muted);border:1px solid transparent;transition:.12s}
 #bds-root .icon-btn:hover{background:var(--panel2);color:var(--text);border-color:var(--line)}
+/* The way out, first in the top bar. A link styled as the other icon buttons;
+   it keeps its size when the bar is squeezed on a phone. */
+#bds-root .back-btn{flex-shrink:0;text-decoration:none;margin-left:-6px}
 #bds-root .icon-btn:disabled{opacity:.35;cursor:default}
 #bds-root .icon-btn:disabled:hover{background:none;border-color:transparent;color:var(--muted)}
 #bds-root .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
@@ -345,6 +348,28 @@
 #bds-root .walk-floors .btn:disabled{opacity:.4}
 #bds-root .walk-key{border:1px solid var(--line2);border-radius:4px;padding:0 5px;font-size:10px;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Walking with a mouse: a dot in the middle to aim with, and under it the name
+   of the object it is on. It sits under the click-to-look overlay. */
+#bds-root .walk-aim{display:none;position:absolute;left:50%;top:50%;z-index:19;pointer-events:none;
+  transform:translate(-50%,-4px);flex-direction:column;align-items:center;gap:8px}
+#bds-root.walking:not(.walk-full) .walk-aim{display:flex}
+#bds-root .walk-aim-dot{width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(28,25,23,.7)}
+#bds-root.walk-aiming .walk-aim-dot{background:var(--accent)}
+#bds-root .walk-aim-name{display:none;background:var(--pop2);color:var(--text);border-radius:999px;padding:4px 10px;
+  font-size:11.5px;font-weight:700;box-shadow:var(--shadow);white-space:nowrap}
+#bds-root.walk-aiming .walk-aim-name{display:block}
+
+/* Walking: the bar for the picked object. It sits above the click-to-look
+   overlay, so its buttons work once Esc has freed the mouse; R, F and Del work
+   before that. */
+#bds-root .walk-edit{display:none;position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:22;
+  align-items:center;gap:6px;padding:5px 5px 5px 14px;max-width:calc(100% - 24px);
+  background:var(--pop2);border:1px solid var(--float-line);border-radius:999px;box-shadow:var(--shadow)}
+#bds-root.walking .walk-edit:not([hidden]){display:flex}
+#bds-root .walk-edit-name{font-size:12.5px;font-weight:800;min-width:0;overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;margin-right:4px}
+#bds-root .walk-edit .btn{flex-shrink:0;gap:6px}
 
 /* ─────────── RIGHT PANEL ─────────── */
 #bds-root .panel{width:298px;flex-shrink:0;background:var(--panel);border-left:1px solid var(--line);
@@ -655,6 +680,9 @@ body:has(#bds-root.walk-full) [aria-label="Open Buildora Guide"]{display:none}
   display:flex;align-items:center;justify-content:center;touch-action:none}
 #bds-root .walk-knob{width:52px;height:52px;border-radius:50%;background:#fff;box-shadow:var(--shadow);pointer-events:none}
 #bds-root.walk-full .walk-floors{right:16px;bottom:calc(28px + env(safe-area-inset-bottom))}
+/* The stick and the floor buttons have the bottom corners, so the picked
+   object's bar goes up top, where the first-time hint was. */
+#bds-root.walk-full .walk-edit{top:calc(64px + env(safe-area-inset-top));bottom:auto}
 /* No keyboard on a phone, so no key hints. */
 #bds-root.walk-full .walk-key{display:none}
 /* A quick second tap on a button must not zoom the page. */

@@ -32,6 +32,12 @@
  *  9. Kenney's four model kits in the Library, alongside the parametric
  *     catalogue rather than in place of it — see the KIT MODELS block.
  *
+ * 10. Walk mode bumps into things: walls, furniture and stair rails stop you,
+ *     doors stand shut until you come near, stairs carry you between floors,
+ *     and an object can be picked, turned, realigned or removed without
+ *     leaving the walk. The sums are in `lib/walkPhysics.ts`; see the Walk
+ *     mode block for the rest.
+ *
  * Everything above the horizontal rule below is new. Under it is the original
  * file, with the colour and font literals of point 8 replaced by `PAL.*` and
  * `UI_FONT` in place — plus `buildGrids()`, `applyTheme()` and `onDayPaper()`,
@@ -50,6 +56,7 @@ import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { furnishRoom } from "../../lib/furnishRoom";
 import { STICK_RADIUS, dragLook, startingView, stickValue, toSideways, walkFov } from "../../lib/touchWalk";
+import { BODY, doorAngle, doorReach, groundUnder, swingDoor, walk, wallPieces } from "../../lib/walkPhysics";
 
 /**
  * Start the studio inside `root` and return the function that shuts it down.
@@ -591,15 +598,17 @@ const WALL_SNAP = 1.2;
  * time. Flipping the side flips the front by exactly 180°, so it is one
  * decision, not two.
  */
-function wallSnap(el, c){
+function wallSnap(el, c, reach = WALL_SNAP, f){
   const back = (el.d || 2) / 2;
   let best = null;
-  for (const w of walls()){
+  // `reach` and `f` are for Realign in walk mode, which reaches further than a
+  // drag does and works on the object's own floor rather than the active one.
+  for (const w of walls(f)){
     const r = projSeg(c, w.a, w.b);
     // Measure the gap from the object's back face to the wall's face, not from
     // its centre to the centreline — otherwise a deep sofa would grab a wall
     // from much further away than a shallow shelf.
-    if (r.d - (w.t/2 + back) > WALL_SNAP) continue;
+    if (r.d - (w.t/2 + back) > reach) continue;
     if (!best || r.d < best.r.d) best = { w, r };
   }
   if (!best) return null;
@@ -1704,6 +1713,20 @@ function buildColumn(el){
 }
 
 // ── Doors & windows: frame + leaf / glass, placed inside the hole ──
+/**
+ * How far a door's leaf is turned on its hinge, in radians.
+ *
+ * Outside a walk, as the architect drew it. During one every door starts shut
+ * and swings open as the walker comes near (see swingDoors), so the angle
+ * comes from there. A positive `way` puts the leaf on the wall's +Z side,
+ * which with the hinge's own sign is a negative turn.
+ */
+function doorTurn(op){
+  const hinge = op.hinge === 'right' ? -1 : 1;
+  if (!walking) return hinge * (op.swing === undefined ? 1 : op.swing) * (op.open === undefined ? .55 : op.open);
+  const s = doorSwings.get(op.id);
+  return s ? -hinge * s.way * doorAngle(s.open) : 0;
+}
 function buildOpening(op, w){
   const g = new THREE.Group();
   const t = w.t, ow = op.w, oh = op.h;
@@ -1715,14 +1738,16 @@ function buildOpening(op, w){
     for (const s of [-1, 1]) g.add(box(fw, oh, t + .04, woodM, s*(ow/2 - fw/2), oh/2, 0));
     g.add(box(ow, fw, t + .04, woodM, 0, oh - fw/2, 0));
     if (op.leaf !== false){
-      const lw = ow - fw*2, swing = op.swing === undefined ? 1 : op.swing;
+      const lw = ow - fw*2;           // the swing itself is worked out by doorTurn()
       const pivot = new THREE.Group();
       pivot.position.set(-lw/2 * (op.hinge === 'right' ? -1 : 1), 0, 0);
       const leaf = box(lw, oh - fw, .14, woodM, lw/2 * (op.hinge === 'right' ? -1 : 1), (oh - fw)/2, 0);
       pivot.add(leaf);
       pivot.add(cyl(.05,.05,.28, getMat('steel'),
         (lw - .5) * (op.hinge === 'right' ? -1 : 1), (oh-fw)*.45, .16, 8));
-      pivot.rotation.y = (op.hinge === 'right' ? -1 : 1) * swing * (op.open === undefined ? .55 : op.open);
+      pivot.rotation.y = doorTurn(op);
+      // During a walk the door swings as the walker comes and goes.
+      if (walking) doorPivots.set(op.id, pivot);
       g.add(pivot);
     }
   } else {
@@ -1995,13 +2020,18 @@ let roomLabels = [];
 function rebuild3D(){
   disposeTree(rootBuild);
   roomLabels = [];
+  // Walking bumps into what is drawn, so what is solid is worked out again
+  // from the new drawing on the next step. The door leaves are new meshes too.
+  walkWorld = null;
+  doorPivots.clear();
   const activeIdx = P.active;
 
   P.floors.forEach((f, fi) => {
     if (!f.visible) return;
     // levels above the one being edited are hidden by default, otherwise their
-    // floor slab seals the level you are working on
-    if (fi > activeIdx && !showCfg.above) return;
+    // floor slab seals the level you are working on. A walk shows them all: the
+    // stairs lead up to them, and the floor above is the ceiling overhead.
+    if (fi > activeIdx && !showCfg.above && !walking) return;
     const elev = f.elevation;
     const isActive = fi === activeIdx;
     const grp = new THREE.Group();
@@ -2018,6 +2048,14 @@ function rebuild3D(){
 
     for (const r of rs){
       grp.add(buildSlab(r, elev, r.mat || f.floorMat, DEF.slabT, false, floorCuts));
+      // Walking on the floor below, this slab is the ceiling overhead, and a
+      // slab is drawn in its floor's material all round. A thin sheet under it
+      // in the lower floor's ceiling finish keeps oak boards off the ceiling.
+      if (walking && fi > 0){
+        const under = buildSlab(r, elev - DEF.slabT - .02, P.floors[fi - 1].ceilMat || 'plaster', .02, true, floorCuts);
+        under.castShadow = false;      // as the slab itself: no change to the light
+        grp.add(under);
+      }
       if (showCfg.ceilings) grp.add(buildSlab(r, elev + f.height, f.ceilMat, .35, true, ceilCuts));
       if (isActive && showCfg.dims){
         const lb = makeLabel(r.name + '\n' + U.fmtArea(r.area),
@@ -2282,28 +2320,79 @@ function paneAspect(){
 function frameScene(){ setCam(camMode); }
 
 // ── Walk mode ─────────────────────────────────────────────────────
+// Walking bumps into what is drawn. Walls stop you except through a doorway,
+// whose door stays shut until you come near and then swings open away from
+// you; furniture, columns and stair rails stop you; a stair carries you up to
+// the next floor, and a stairwell drops you down it. The sums are in
+// lib/walkPhysics; this block turns the project into the boxes and floors they
+// work on, and moves the camera to wherever they put you.
 let walking = false, plc = null;
 const keys = {};
 const walkV = new THREE.Vector3();
+const walkRight = new THREE.Vector3(), walkAhead = new THREE.Vector3();
+/** Where the walker is: `{ p: [x, z], feet, vy, grounded }`. */
+let walker = null;
+/** What can be bumped into and stood on. Cleared by every rebuild3D(). */
+let walkWorld = null;
+/**
+ * How far open each door is during a walk, by door id: `{ open, way }` (see
+ * lib/walkPhysics). Kept apart from the meshes so that an edit, which rebuilds
+ * the scene, does not slam every door shut.
+ */
+const doorSwings = new Map();
+/** The pivot each door's leaf hangs from in the current scene, by door id. */
+const doorPivots = new Map();
+
 function enterWalk(){
   if (walking) return;
   walking = true;
   cam = camP;
-  const b = bounds(), c = b.getCenter(new THREE.Vector3());
-  camP.position.set(c.x, floor().elevation + 5.4, c.z + Math.max(8, b.getSize(new THREE.Vector3()).z*.35));
-  camP.lookAt(c.x, floor().elevation + 5.4, c.z);
+  // Whatever was picked before the walk (a wall, say) must not be what Delete
+  // removes during it.
+  sel = null; selRoom = null;
+  doorSwings.clear();                  // every door starts the walk shut
   controls.enabled = false;
   plc = new PointerLockControls(camP, cv3);
   scene.add(plc.object);
+  // Nearer than the orbit view's 0.5, so standing against a wall never cuts
+  // into it.
+  camP.near = 0.3;
+  camP.updateProjectionMatrix();
   $('#btnWalk').classList.add('on');
   $('#tag3d').textContent = 'WALK MODE';
   root.classList.add('walking');       // shows the upstairs / downstairs buttons
-  showWalkFloor();
+  refreshAll();                         // draws the floors above, now they can be climbed to
+  placeWalker();
   // A touch screen has no keys to press and no mouse to lock.
   if (matchMedia('(pointer: coarse)').matches) startTouchWalk();
   else startMouseWalk();
 }
+/**
+ * Start a walk in the biggest room on this floor, near one end of it and
+ * looking down its length, so the first thing seen is not a blank wall. With no
+ * rooms drawn yet, start a little way back from the middle of the drawing.
+ */
+function placeWalker(){
+  const feet = floor().elevation;
+  const biggest = rooms().slice().sort((a, b) => b.area - a.area)[0];
+  let at, look;
+  if (biggest){
+    const { from, to } = startingView(biggest.poly);
+    // In an L-shaped room that spot may be outside it; the centre never is.
+    at = pointInPoly(from, biggest.poly) ? from : biggest.c;
+    look = to;
+  } else {
+    const b = bounds(), c = b.getCenter(new THREE.Vector3());
+    at = [c.x, c.z + Math.max(8, b.getSize(new THREE.Vector3()).z*.35)];
+    look = [c.x, c.z];
+  }
+  walker = { p: [at[0], at[1]], feet, vy: 0, grounded: true };
+  camP.position.set(at[0], feet + BODY.eye, at[1]);
+  camP.lookAt(look[0], feet + BODY.eye - 1.5, look[1]);
+}
 function startMouseWalk(){
+  $('#walkHud .sm').textContent = 'Click to look around · W A S D to move · Shift to run · T / G to change floor' +
+    (canEdit ? ' · Aim at furniture and click to change it' : '') + ' · Esc to exit';
   $('#walkHud').classList.add('on');
   // `?.` because the canvas listener below outlives the walk, when plc is null.
   const start = () => plc?.lock();
@@ -2320,11 +2409,19 @@ function exitWalk(){
   try { plc.unlock(); } catch(e){}
   if (plc && plc.object && plc.object.parent) scene.remove(plc.object);
   plc = null;
+  walker = null; walkWorld = null; aimed = null;
+  doorSwings.clear();                  // the doors go back to how they are drawn
+  camP.near = 0.5;
+  camP.updateProjectionMatrix();
   $('#walkHud').classList.remove('on');
   $('#btnWalk').classList.remove('on');
-  root.classList.remove('walking');
+  root.classList.remove('walking', 'walk-aiming');
   $('#tag3d').textContent = '3D VIEW';
+  $('#walkEdit').hidden = true;
   controls.enabled = true;
+  // Back to editing one floor, so the floors above go again. Not while the
+  // studio is closing: there is nothing left to draw them for.
+  if (!disposed) refreshAll();
   setCam(camMode);
 }
 
@@ -2336,19 +2433,12 @@ let lookFinger = null;           // { id, x, y } of the finger turning the view
 
 function startTouchWalk(){
   touchWalking = true;
-  // Begin in the biggest room, looking down its length and a little downwards.
-  const eye = floor().elevation + 5.4;
-  const biggest = rooms().slice().sort((a, b) => b.area - a.area)[0];
-  if (biggest){
-    const { from, to } = startingView(biggest.poly);
-    // In an L-shaped room that spot may be outside it; the centre never is.
-    const [x, z] = pointInPoly(from, biggest.poly) ? from : biggest.c;
-    camP.position.set(x, eye, z);
-    camP.lookAt(to[0], eye - 1.5, to[1]);
-  }
+  // placeWalker() has already stood the camera in the biggest room.
   // Yaw before pitch, so that turning never tips the horizon.
   camP.rotation.reorder('YXZ');
   root.classList.add('walk-full');
+  $('#walkHint').textContent = 'Push the circle to walk. Drag the picture to look.' +
+    (canEdit ? ' Tap furniture to change it.' : '');
   $('#walkHint').hidden = false;
   resize3D();            // also widens the camera to suit the screen
 }
@@ -2370,10 +2460,261 @@ function showWalkFloor(){
 function walkToFloor(step){
   const next = clamp(P.active + step, 0, P.floors.length - 1);
   if (next === P.active) return;
-  camP.position.y += P.floors[next].elevation - floor().elevation;
   P.active = next;
   sel = null; selRoom = null;
   refreshAll();          // also updates which of the two buttons is disabled
+  // Stay on the same spot if the new floor has floor there. Over a stairwell or
+  // outside its rooms there is nothing to stand on, so start in its biggest room.
+  const here = [walker.p[0], walker.p[1]], feet = floor().elevation;
+  walkWorld = buildWalkWorld();
+  const ground = groundUnder(walkWorld, here, feet);
+  if (ground >= feet){
+    walker = { p: here, feet: ground, vy: 0, grounded: true };
+    camP.position.y = ground + BODY.eye;
+  } else {
+    placeWalker();
+  }
+}
+/**
+ * Climbing a stair, or dropping down a stairwell, changes the floor being
+ * worked on, as the upstairs and downstairs buttons do. The two thresholds are
+ * a little apart so that standing halfway up a flight does not flick between
+ * floors.
+ */
+function followFloor(){
+  const above = P.floors[P.active + 1];
+  let next = P.active;
+  if (above && walker.feet >= above.elevation - 1) next++;
+  else if (P.active > 0 && walker.feet < floor().elevation - 2) next--;
+  if (next === P.active) return;
+  P.active = next;
+  refreshAll();
+}
+
+/**
+ * The project as lib/walkPhysics sees it: the walls, objects and stairs on
+ * every floor that is drawn, as boxes, and every room as a floor to stand on.
+ * Each is sized the way its mesh is built, so what stops you is what you see.
+ */
+function buildWalkWorld(){
+  const solids = [], slabs = [], doors = [];
+  P.floors.forEach((f, fi) => {
+    if (!f.visible) return;
+    const elev = f.elevation;
+    // The holes buildSlab() cuts: a stair's opening, in the one room holding all of it.
+    const cuts = stairRects(fi - 1);
+    for (const r of (fi === P.active ? rooms() : detectRooms(f))){
+      slabs.push({ y: elev, poly: r.poly, holes: cuts.filter(c => c.every(p => pointInPoly(p, r.poly))) });
+    }
+    for (const e of f.elements){
+      if (e.type === 'wall') wallSolids(e, f, solids, doors);
+      else if (e.type === 'stairs') stairSolids(e, elev, solids);
+      else if (e.type === 'furniture' || e.type === 'column'){
+        const bottom = elev + (e.mountY || 0), h = e.h || 2;
+        // A rug or a mat lies on the floor and is walked over, never into, even
+        // by someone coming up a stairwell it reaches over the edge of.
+        if (!e.mountY && h < BODY.step) continue;
+        solids.push({ x: e.x, z: e.z, hw: (e.w || 2)/2, hd: (e.d || 2)/2, rot: e.rot || 0,
+          bottom, top: bottom + h });
+      }
+    }
+  });
+  // `doors` is for swingDoors(); walkPhysics only reads the other three.
+  return { solids, slabs, groundY: ground.position.y, doors };
+}
+/**
+ * A wall in the pieces buildWall() draws: solid round its windows, open through
+ * its doorways. Each door's leaf is a solid of its own, in `doors` too, so that
+ * swingDoors() can move it as the door opens and shuts.
+ */
+function wallSolids(w, f, out, doors){
+  const L = wallLen(w);
+  if (L < .05) return;
+  const mid = V.lerp(w.a, w.b, .5), dir = wallDir(w), rot = wallAngle(w);
+  const openings = openingsOf(w.id).map(o => ({
+    centre: clamp(o.off, o.w/2, Math.max(o.w/2, L - o.w/2)),
+    width: o.w, height: o.h, window: o.type === 'window'
+  }));
+  for (const piece of wallPieces(L, wallHeight(w, f), openings)){
+    const c = V.add(mid, V.mul(dir, (piece.x0 + piece.x1)/2 - L/2));
+    out.push({ x: c[0], z: c[1], hw: (piece.x1 - piece.x0)/2, hd: w.t/2, rot,
+      bottom: f.elevation + piece.y0, top: f.elevation + piece.y1 });
+  }
+  for (const o of openingsOf(w.id)){
+    if (o.type !== 'door' || o.leaf === false) continue;
+    const frame = .12;                   // buildOpening()'s door frame
+    // `centre` runs along the wall from its middle, as buildWall() measures.
+    const centre = clamp(o.off, o.w/2, Math.max(o.w/2, L - o.w/2)) - L/2;
+    const door = {
+      op: o, lw: o.w - frame*2, centre, mid, dir, rot, elev: f.elevation,
+      at: V.add(mid, V.mul(dir, centre)),             // the middle of the doorway
+      solid: { x: 0, z: 0, hw: (o.w - frame*2)/2, hd: .07, rot,
+        bottom: f.elevation, top: f.elevation + o.h - frame }
+    };
+    placeLeaf(door);
+    out.push(door.solid);
+    doors.push(door);
+  }
+}
+/**
+ * Stand a door's leaf solid where doorTurn() has swung it. buildOpening()
+ * hangs the leaf from a hinge at one side of the doorway; here x runs along
+ * the wall from its middle and z across it, and the two are turned onto the
+ * plan at the end.
+ */
+function placeLeaf(d){
+  const side = d.op.hinge === 'right' ? -1 : 1, turn = doorTurn(d.op);
+  const hinge = d.centre - side*d.lw/2;
+  const x = hinge + side*d.lw/2*Math.cos(turn), z = -side*d.lw/2*Math.sin(turn);
+  const c = V.add(d.mid, V.add(V.mul(d.dir, x), V.mul(V.perp(d.dir), z)));
+  d.solid.x = c[0]; d.solid.z = c[1]; d.solid.rot = d.rot - turn;
+}
+/**
+ * Open the doors the walker is near and shut the ones they have left, one
+ * frame's worth. Only doors on the walker's own floor answer: a door upstairs
+ * stays shut while someone walks about underneath it.
+ */
+function swingDoors(dt){
+  for (const d of walkWorld.doors){
+    const was = doorSwings.get(d.op.id) || { open: 0, way: 1 };
+    const near = V.dist(walker.p, d.at) < doorReach(d.lw) && Math.abs(walker.feet - d.elev) < 3;
+    if (!near && was.open === 0) continue;
+    // Which side of the wall the walker is on: the sign is all that matters.
+    const side = V.dot(V.sub(walker.p, d.at), V.perp(d.dir));
+    doorSwings.set(d.op.id, swingDoor(was, near, side, dt));
+    placeLeaf(d);
+    const pivot = doorPivots.get(d.op.id);
+    if (pivot) pivot.rotation.y = doorTurn(d.op);
+  }
+}
+/**
+ * A stair as a ramp to walk up, and its handrails as thin walls that climb with
+ * it, so you cannot step off the side of a railed flight. Sized as
+ * buildStairs() sizes them.
+ */
+function stairSolids(e, elev, out){
+  const rise = e.rise || DEF.floorH;
+  const n = Math.max(4, Math.round(rise / 0.62));
+  const run = e.run ? e.run : 0.92 * n;
+  const w = e.w || 3.6, rot = e.rot || 0;
+  out.push({ x: e.x, z: e.z, hw: w/2, hd: run/2, rot, bottom: elev, top: elev, rise, walkable: true });
+  if (e.rail === false) return;
+  for (const s of [-1, 1]){
+    if (s < 0 && e.railSide === 'right') continue;
+    if (s > 0 && e.railSide === 'left') continue;
+    const off = s * (w/2 - .08);        // where buildStairs() puts the rail
+    out.push({ x: e.x + off*Math.cos(rot), z: e.z + off*Math.sin(rot), hw: .05, hd: run/2, rot,
+      bottom: elev, top: elev + 2.9, rise });
+  }
+}
+
+// ── Walk mode: changing things without leaving the walk ──────────
+// Aim the dot in the middle at an object and click (on a phone, tap it) to pick
+// it; then turn it, set it straight or take it away. Each is an ordinary edit,
+// saved like any other and undone with ⌘Z, and the Properties panel shows the
+// picked object for anything finer.
+const aimRay = new THREE.Raycaster();
+const SCREEN_MIDDLE = new THREE.Vector2(0, 0);
+/** The object under the dot, by id, and when that was last checked. */
+let aimed = null, aimedAt = 0;
+/** How far from a wall furniture can stand and still be put back on it by Realign. */
+const REALIGN_REACH = 2.5;
+
+/**
+ * The object that can be picked at a point on the screen (-1..1 each way), or
+ * null. Only the first thing hit counts, so a wall hides what is behind it.
+ * Labels are skipped: the hidden room names are still there to be hit.
+ */
+function objectAt(point){
+  aimRay.setFromCamera(point, camP);
+  const hit = aimRay.intersectObjects(rootBuild.children, true).find(h => !h.object.isSprite);
+  let o = hit ? hit.object : null;
+  while (o && o.userData.elId === undefined) o = o.parent;
+  const el = o ? byId(o.userData.elId) : null;
+  return el && ROTATABLE(el.type) ? el : null;
+}
+/** Names the object under the dot. Checked a few times a second rather than every frame. */
+function aimAt(now){
+  if (!canEdit || touchWalking || now - aimedAt < 120) return;
+  aimedAt = now;
+  const el = objectAt(SCREEN_MIDDLE);
+  const id = el ? el.id : null;
+  if (id === aimed) return;
+  aimed = id;
+  $('#walkAimName').textContent = el ? catName(el) : '';
+  root.classList.toggle('walk-aiming', !!el);
+}
+/** Where a finger landed on the picture, -1..1 each way, as the camera sees it. */
+function tapPoint(e){
+  const box = cv3.getBoundingClientRect();
+  // Turned sideways, the picture's own right runs down the screen and its own
+  // down runs leftwards.
+  const turned = root.classList.contains('walk-sideways') && matchMedia('(orientation: portrait)').matches;
+  const across = turned ? (e.clientY - box.top) / box.height : (e.clientX - box.left) / box.width;
+  const down = turned ? (box.right - e.clientX) / box.width : (e.clientY - box.top) / box.height;
+  return new THREE.Vector2(across*2 - 1, 1 - down*2);
+}
+/** Pick an object during a walk, or let go of the picked one (null). */
+function pickInWalk(el){
+  sel = el ? el.id : null; selRoom = null;
+  buildGizmos(); renderProps(); draw2D();
+  showWalkEdit();
+}
+/** The picked object, if it is one the walk bar can change. */
+function walkPick(){
+  const el = selEl();
+  return walking && canEdit && el && ROTATABLE(el.type) ? el : null;
+}
+function showWalkEdit(){
+  const el = walkPick();
+  $('#walkEdit').hidden = !el;
+  if (el) $('#walkEditName').textContent = catName(el);
+}
+/** A quarter turn: clockwise seen from above for 1, the other way for -1. */
+function walkTurn(dir){
+  const el = walkPick();
+  if (!el) return;
+  beginChange();
+  const quarter = Math.PI/2, full = Math.PI*2;
+  el.rot = (((el.rot || 0) + dir*quarter) % full + full) % full;
+  commit();
+}
+function walkRealign(){
+  const el = walkPick();
+  if (!el) return;
+  beginChange();
+  const done = realign(el);
+  commit();
+  toast(done);
+}
+function walkRemove(){
+  if (walkPick()) deleteSel();
+}
+/**
+ * Set an object straight.
+ *
+ * Furniture that belongs on a wall goes back against the nearest one within
+ * reach, squared to it, just as dragging it there would have seated it.
+ * Anything else (a rug, a stair, a column, or furniture standing out in the
+ * room) keeps its place and is turned square to the nearest wall, which lines
+ * it up with the room even when the room is not square to the page.
+ */
+function realign(el){
+  const f = floorOf(el);
+  const seat = wallSnappable(el) ? wallSnap(el, [el.x, el.z], REALIGN_REACH, f) : null;
+  if (seat){
+    el.x = seat.x; el.z = seat.z; el.rot = seat.rot;
+    return 'Set back against the wall';
+  }
+  let near = null;
+  for (const w of walls(f)){
+    const d = projSeg([el.x, el.z], w.a, w.b).d;
+    if (!near || d < near.d) near = { w, d };
+  }
+  const base = near ? wallAngle(near.w) : 0, quarter = Math.PI/2, full = Math.PI*2;
+  const rot = base + Math.round(((el.rot || 0) - base) / quarter) * quarter;
+  el.rot = (rot % full + full) % full;
+  return 'Squared up to the room';
 }
 /** The floor and room you are standing in, written at the top of the screen. */
 function showWalkPlace(){
@@ -2415,7 +2756,8 @@ on($('#walkStick'), 'pointercancel', releaseStick);
 // stick, so you can walk and turn at once.
 on(cv3, 'pointerdown', e => {
   if (!touchWalking || lookFinger) return;
-  lookFinger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  // x0, y0 and t0 are kept to tell a tap from a look when the finger lifts.
+  lookFinger = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() };
   cv3.setPointerCapture(e.pointerId);
   $('#walkHint').hidden = true;
 });
@@ -2426,9 +2768,23 @@ on(cv3, 'pointermove', e => {
   camP.rotation.set(view.pitch, view.yaw, 0);
   lookFinger.x = e.clientX; lookFinger.y = e.clientY;
 });
-const stopLooking = e => { if (lookFinger && e.pointerId === lookFinger.id) lookFinger = null; };
+const stopLooking = e => {
+  if (!lookFinger || e.pointerId !== lookFinger.id) return;
+  // A short touch that hardly moved was a tap, not a look: pick what it landed on.
+  const tapped = e.type === 'pointerup' && canEdit && performance.now() - lookFinger.t0 < 350 &&
+    Math.hypot(e.clientX - lookFinger.x0, e.clientY - lookFinger.y0) < 10;
+  lookFinger = null;
+  if (tapped) pickInWalk(objectAt(tapPoint(e)));
+};
 on(cv3, 'pointerup', stopLooking);
 on(cv3, 'pointercancel', stopLooking);
+
+// With the mouse locked, a click picks whatever the dot is on. The click that
+// locks the mouse in the first place is not one of these: the lock only lands
+// after it.
+on(cv3, 'click', () => {
+  if (walking && !touchWalking && canEdit && plc && plc.isLocked) pickInWalk(objectAt(SCREEN_MIDDLE));
+});
 
 on(window, 'keydown', e => { keys[e.code] = true; });
 on(window, 'keyup',   e => { keys[e.code] = false; });
@@ -2454,7 +2810,7 @@ let last = performance.now();
 function loop(now){
   rafId = requestAnimationFrame(loop);
   const dt = Math.min(.05, (now - last)/1000); last = now;
-  if (walking && plc && (plc.isLocked || touchWalking)){
+  if (walking && plc && walker && (plc.isLocked || touchWalking)){
     const sp = (keys.ShiftLeft || keys.ShiftRight ? 16 : 7) * dt;
     walkV.set(0,0,0);
     if (keys.KeyW || keys.ArrowUp)    walkV.z += 1;
@@ -2464,13 +2820,22 @@ function loop(now){
     // With no key held, the thumbstick steers; pushed part way, it walks slower.
     if (walkV.lengthSq() > 0) walkV.normalize();
     else walkV.set(stick.side, 0, stick.forward);
-    if (walkV.lengthSq() > 0){
-      walkV.multiplyScalar(sp);
-      plc.moveForward(walkV.z); plc.moveRight(walkV.x);
-    }
-    if (keys.KeyQ) camP.position.y -= sp;
-    if (keys.KeyE) camP.position.y += sp;
-    camP.position.y = Math.max(floor().elevation + 1.5, camP.position.y);
+    walkV.multiplyScalar(sp);
+    // Forward and right as directions across the plan, level however far up or
+    // down you are looking: the same sums PointerLockControls moves with.
+    camP.updateMatrix();
+    walkRight.setFromMatrixColumn(camP.matrix, 0);
+    walkAhead.crossVectors(camP.up, walkRight);
+    if (!walkWorld) walkWorld = buildWalkWorld();
+    swingDoors(dt);
+    // Run even when standing still: something may have been put down where
+    // you stand, or the floor taken away from under you.
+    walker = walk(walkWorld, walker,
+      walkAhead.x*walkV.z + walkRight.x*walkV.x,
+      walkAhead.z*walkV.z + walkRight.z*walkV.x, dt);
+    camP.position.set(walker.p[0], walker.feet + BODY.eye, walker.p[1]);
+    followFloor();
+    aimAt(now);
     if (touchWalking) showWalkPlace();
   } else if (controls.enabled){
     controls.update();
@@ -3735,9 +4100,15 @@ on(window, 'keydown', e => {
     else { sel = null; selRoom = null; measure = null; buildGizmos(); renderProps(); draw2D(); }
     return;
   }
-  // While walking the mouse is locked and can't click, so floors also have keys.
-  if (walking && (e.code === 'KeyT' || e.code === 'KeyG')){
-    walkToFloor(e.code === 'KeyT' ? 1 : -1);
+  // While walking the render loop reads the movement keys, so no key may also
+  // pick a drawing tool here: W is the wall tool, S the stairs, D a door. The
+  // mouse is locked and cannot click the side panel, so floors and the picked
+  // object have keys of their own.
+  if (walking){
+    if (e.code === 'KeyT' || e.code === 'KeyG') walkToFloor(e.code === 'KeyT' ? 1 : -1);
+    else if (e.code === 'KeyR') walkTurn(e.shiftKey ? -1 : 1);
+    else if (e.code === 'KeyF') walkRealign();
+    else if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); walkRemove(); }
     return;
   }
   if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); deleteSel(); return; }
@@ -3793,7 +4164,7 @@ function fNum(label, icon, get, apply, o){
   return `<div class="field">
     <span class="fico">${icon || ''}</span><label>${label}</label>
     <div class="inp-wrap"><input class="inp" type="number" id="${id}" step="${o.step || (o.raw ? 1 : (U.unit === 'm' ? .05 : .25))}"
-      value="${(+val).toFixed(o.dp !== undefined ? o.dp : (o.raw ? 0 : 2)).replace(/\.?0+$/,'')}">
+      value="${String(+(+val).toFixed(o.dp !== undefined ? o.dp : (o.raw ? 0 : 2)))}">
       <span class="unit">${o.unit !== undefined ? o.unit : U.unit}</span></div></div>`;
 }
 function fSel(label, icon, options, get, apply){
@@ -4524,7 +4895,7 @@ function refreshAll(){
   renderProps();
   $('#floorChip').textContent = floor().name;
   if (activeTab === 'layers') renderLayers();
-  if (walking) showWalkFloor();
+  if (walking){ showWalkFloor(); showWalkEdit(); }
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -5186,8 +5557,11 @@ function showShortcuts(){
     ['Drag empty space', 'Pan the plan (Select tool)'],
     ['Shift-scroll', 'Scroll the plan sideways'],
     ['Right-drag', 'Orbit in 3D while a tool is active'],
-    ['W A S D', 'Move in walk mode'],
-    ['T / G', 'Upstairs · downstairs in walk mode']
+    ['W A S D', 'Move in walk mode — walls stop you, stairs take you up'],
+    ['T / G', 'Upstairs · downstairs in walk mode'],
+    ['Click', 'Pick the object under the dot in walk mode'],
+    ['R / ⇧R', 'Turn the picked object 90° in walk mode'],
+    ['F · Del', 'Realign · remove the picked object in walk mode']
   ];
   openModal(`<div class="modal-h"><div class="mt">Keyboard shortcuts</div>
     <button class="icon-btn" data-close>✕</button></div>
@@ -5226,6 +5600,10 @@ $('#walkDone').onclick = exitWalk;
 $('#walkRotate').onclick = () => { root.classList.toggle('walk-sideways'); resize3D(); };
 $('#walkUp').onclick = () => walkToFloor(1);
 $('#walkDown').onclick = () => walkToFloor(-1);
+$('#walkTurn').onclick = () => walkTurn(1);
+$('#walkAlign').onclick = walkRealign;
+$('#walkRemove').onclick = walkRemove;
+$('#walkDeselect').onclick = () => pickInWalk(null);
 $('#btnHome').onclick = () => frameScene();
 $('#btnFull').onclick = () => setView(viewMode === '3d' ? 'split' : '3d');
 
@@ -5342,6 +5720,10 @@ window.BDS = {
  */
 return function dispose(){
   if (disposed) return;
+  // Leaving by the studio's back button moves to another page of the app
+  // without unloading this one, so the pagehide flush above never runs. Send
+  // the edit the autosave was still waiting on before saving is switched off.
+  flushSave();
   disposed = true;
 
   cancelAnimationFrame(rafId);

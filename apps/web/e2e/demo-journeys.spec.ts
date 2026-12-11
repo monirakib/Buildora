@@ -439,3 +439,205 @@ test("9. the owner changes floors while walking on a computer", async ({ browser
   await expect(owner.locator("#walkUp")).toBeHidden();
   await owner.locator("#c3d").click();
 });
+
+test("10. the architect walks into the furniture and fixes it without leaving the walk", async ({
+  browser,
+}) => {
+  const phone = await browser.newContext({
+    baseURL: "http://localhost:3100",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await phone.newPage();
+  await watch(page, errors);
+  await logIn(page, "demo_architect");
+  const project = await openProject(page, "Green Valley Residence");
+  await page.goto(`${project}/studio`);
+  await expect(page.locator("#boot")).toHaveClass(/off/);
+
+  type Studio = {
+    BDS: {
+      THREE: { Vector3: new (x: number, y: number, z: number) => { project(camera: unknown): { x: number; y: number } } };
+      camera: { position: { x: number; y: number; z: number } };
+      selection: { id: string; x: number; rot: number } | null;
+      project: { floors: { elements: { id: string }[] }[] };
+    };
+  };
+  /** Where the walker's eyes are. */
+  const view = () =>
+    page.evaluate(() => {
+      const { x, y, z } = (window as unknown as Studio).BDS.camera.position;
+      return { x, y, z };
+    });
+  const picked = () => page.evaluate(() => (window as unknown as Studio).BDS.selection);
+  const counterIsThere = () =>
+    page.evaluate(() =>
+      (window as unknown as Studio).BDS.project.floors[0]!.elements.some((e) => e.id === "f0-6")
+    );
+  /** Where a point of the drawing shows on the screen. */
+  const onScreen = (point: [number, number, number]) =>
+    page.evaluate(([x, y, z]) => {
+      const { BDS } = window as unknown as Studio;
+      const p = new BDS.THREE.Vector3(x, y, z).project(BDS.camera);
+      const box = document.querySelector("#c3d")!.getBoundingClientRect();
+      return { x: box.left + ((p.x + 1) / 2) * box.width, y: box.top + ((1 - p.y) / 2) * box.height };
+    }, point);
+
+  await page.locator("#walkStart").tap();
+  await expect(page.locator("#walkWhere")).toHaveText("Ground floor · Living & Dining");
+
+  const touch = await phone.newCDPSession(page);
+  const stick = (await page.locator("#walkStick").boundingBox())!;
+  const thumb = { id: 1, x: stick.x + stick.width / 2, y: stick.y + stick.height / 2 };
+  const walkOn = async () => {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [thumb] });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ ...thumb, y: thumb.y - 44 }],
+    });
+  };
+  const stop = () => touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  /** Taps the front of the kitchen counter, which stands against the kitchen's far wall. */
+  const tapCounter = async () => {
+    const counter = await onScreen([37.6, 2, 8]);
+    await page.touchscreen.tap(counter.x, counter.y);
+  };
+
+  // Straight ahead is the kitchen, but its door is shut: the tap lands on the
+  // door, and a door is not something to pick.
+  await tapCounter();
+  await page.waitForTimeout(300);
+  await expect(page.locator("#walkEdit")).toBeHidden();
+  expect(await picked()).toBeNull();
+
+  // Walking up to it opens it. Through the doorway, the counter can be picked.
+  await walkOn();
+  await expect.poll(async () => (await view()).x, { timeout: 15_000 }).toBeGreaterThan(26);
+  await stop();
+  await tapCounter();
+  await expect(page.locator("#walkEditName")).toHaveText("Counter Run");
+  expect(await picked()).toMatchObject({ id: "f0-6", x: 38.6 });
+
+  // Knocked askew, then set straight: back against the wall it stood on.
+  await page.locator("#walkTurn").tap();
+  await expect.poll(async () => (await picked())!.rot).toBeCloseTo(Math.PI);
+  await page.locator("#walkAlign").tap();
+  await expect(page.locator("#toast")).toHaveText("Set back against the wall");
+  const fixed = (await picked())!;
+  expect(fixed.rot).toBeCloseTo(Math.PI / 2);
+  expect(fixed.x).toBeCloseTo(40 - 0.83 / 2 - 1); // the wall's inside face, less half the counter's depth
+
+  // Taken away, and put back with undo.
+  await page.locator("#walkRemove").tap();
+  await expect(page.locator("#walkEdit")).toBeHidden();
+  expect(await counterIsThere()).toBe(false);
+  await page.keyboard.press("Control+z");
+  expect(await counterIsThere()).toBe(true);
+
+  // Walking on stops at the counter's front, instead of going through it.
+  await walkOn();
+  const front = fixed.x - 1 - 0.75; // the counter's front face, less the walker's radius
+  await expect.poll(async () => (await view()).x, { timeout: 15_000 }).toBeCloseTo(front, 1);
+  await page.waitForTimeout(500); // still pushing
+  const stopped = await view();
+  await stop();
+  expect(stopped.x).toBeCloseTo(front, 1);
+  expect(stopped.z).toBeCloseTo(8, 1); // straight through the middle of the doorway
+  expect(stopped.y).toBeCloseTo(5.4); // feet still on the floor
+  await expect(page.locator("#walkWhere")).toHaveText("Ground floor · Kitchen");
+  await page.locator("#walkDone").tap();
+
+  // The way out of the studio. A name typed just before leaving is saved on
+  // the way out, rather than lost in the autosave's half-second wait.
+  await page.locator("#projName").fill("Green Valley Residence, walked through");
+  await page.getByRole("link", { name: "Back to project" }).tap();
+  await page.waitForURL(`**${project}`);
+  await page.goto(`${project}/studio`);
+  await expect(page.locator("#boot")).toHaveClass(/off/);
+  await expect(page.locator("#projName")).toHaveValue("Green Valley Residence, walked through");
+  await phone.close();
+});
+
+test("11. the architect climbs the stairs to the first floor and comes back down", async ({
+  browser,
+}) => {
+  const phone = await browser.newContext({
+    baseURL: "http://localhost:3100",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await phone.newPage();
+  await watch(page, errors);
+  await logIn(page, "demo_architect");
+  const project = await openProject(page, "Green Valley Residence");
+  await page.goto(`${project}/studio`);
+  await expect(page.locator("#boot")).toHaveClass(/off/);
+
+  type Studio = {
+    BDS: {
+      camera: { position: { x: number; y: number } };
+      project: { floors: { elements: object[] }[] };
+      refreshAll(): void;
+    };
+  };
+  // A railed flight in the living room, climbing the way the walk starts out
+  // facing: 10.5 ft up to the first floor over 9.2 ft, as the Stairs tool draws
+  // one. Put straight into the drawing, so nothing is saved. The first floor's
+  // rug reaches over the top of the stairwell, and must not stop the climb.
+  await page.evaluate(() => {
+    const { BDS } = window as unknown as Studio;
+    BDS.project.floors[0]!.elements.push({
+      id: "walk-test-stairs",
+      type: "stairs",
+      x: 12,
+      z: 8,
+      rot: -Math.PI / 2,
+      w: 3.6,
+      rise: 10.5,
+      run: 9.2,
+      mat: "oak",
+      rail: true,
+    });
+    BDS.refreshAll();
+  });
+  const view = () =>
+    page.evaluate(() => {
+      const { x, y } = (window as unknown as Studio).BDS.camera.position;
+      return { x, y };
+    });
+
+  await page.locator("#walkStart").tap();
+  await expect(page.locator("#walkWhere")).toHaveText("Ground floor · Living & Dining");
+
+  const touch = await phone.newCDPSession(page);
+  const stick = (await page.locator("#walkStick").boundingBox())!;
+  const thumb = { id: 1, x: stick.x + stick.width / 2, y: stick.y + stick.height / 2 };
+  const hold = async (dy: number) => {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [thumb] });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ ...thumb, y: thumb.y + dy }],
+    });
+  };
+  const letGo = () => touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+  // Up the flight, off the top, and on to the first floor's kitchen counter.
+  await hold(-44);
+  await expect(page.locator("#walkWhere")).toHaveText("First floor · Living & Dining", { timeout: 15_000 });
+  // The counter's front is at 37.6; the walker's middle stops its radius short.
+  await expect.poll(async () => (await view()).x, { timeout: 15_000 }).toBeCloseTo(37.6 - 0.75, 1);
+  await letGo();
+  expect((await view()).y).toBeCloseTo(10.5 + 5.4); // standing on the first floor
+
+  // Back the way we came: down the flight to the ground floor's far wall.
+  await hold(44);
+  await expect(page.locator("#walkWhere")).toHaveText("Ground floor · Living & Dining", { timeout: 15_000 });
+  await expect.poll(async () => (await view()).x, { timeout: 15_000 }).toBeCloseTo(0.83 / 2 + 0.75, 1);
+  await letGo();
+  expect((await view()).y).toBeCloseTo(5.4);
+
+  await page.locator("#walkDone").tap();
+  await phone.close();
+});
