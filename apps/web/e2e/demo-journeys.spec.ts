@@ -121,6 +121,72 @@ test("2. the architect edits the design in the 3D studio", async ({ browser }) =
   await expect(details).toBeHidden();
 });
 
+test("the architect places a generated fridge and a spiral stair, and both are still there after a reload", async ({
+  browser,
+}) => {
+  const architect = await signIn(browser, "demo_architect");
+  const project = await openProject(architect, "Lakeview Family House");
+  await architect.goto(`${project}/studio`);
+  await expect(architect.locator("#boot")).toHaveClass(/off/);
+
+  type Studio = {
+    BDS: {
+      active: number;
+      project: { floors: { elements: { id: string; type: string; sub?: string; shape?: string; flip?: boolean; w?: number; run?: number }[] }[] };
+    };
+  };
+  const placed = () =>
+    architect.evaluate(() => {
+      const { BDS } = window as unknown as Studio;
+      return BDS.project.floors.flatMap((f) => f.elements);
+    });
+  const known = new Set((await placed()).map((e) => e.id));
+  const fresh = async () => (await placed()).filter((e) => !known.has(e.id));
+
+  await architect.locator('[data-view="2d"]').click();
+  await architect.locator("#rail").getByText("Select", { exact: true }).waitFor();
+  await architect.getByText("Library", { exact: true }).click();
+
+  // The search box narrows the built-in models, and a tile arms one for placing.
+  const search = architect.locator("#libSearch");
+  await search.fill("french");
+  await expect(architect.locator('[data-item="fridge-french"]')).toBeVisible();
+  await expect(architect.locator('[data-item="bed-king"]')).toHaveCount(0);
+  await architect.locator('[data-item="fridge-french"]').click();
+  const canvas = architect.locator("#c2d");
+  const box = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: box.width * 0.3, y: box.height * 0.5 } });
+
+  // A spiral is a shape of stair, offered beside the models.
+  await search.fill("spiral");
+  await expect(architect.locator('[data-stair="spiral"]')).toBeVisible();
+  await expect(architect.locator('[data-stair="straight"]')).toHaveCount(0);
+  await architect.locator('[data-stair="spiral"]').click();
+  await canvas.click({ position: { x: box.width * 0.6, y: box.height * 0.5 } });
+
+  const added = await fresh();
+  expect(added.map((e) => e.sub || e.type)).toEqual(["fridge-french", "stairs"]);
+  expect(added[1]).toMatchObject({ shape: "spiral", w: 5, run: 5 });
+
+  // Its Properties offer what a spiral has: a diameter and a turn.
+  await architect.getByText("Properties", { exact: true }).click();
+  await expect(architect.locator(".field", { hasText: "Diameter" })).toBeVisible();
+  await expect(architect.locator(".field label", { hasText: /^Turn$/ })).toBeVisible();
+  await architect.locator(".field", { hasText: "Turns anticlockwise" }).locator(".toggle").click();
+
+  // Saved to the database, and read back from it: the server must keep the new fields.
+  const saved = architect.waitForResponse(
+    (r) => r.url().includes("/studio") && r.request().method() === "PUT" && r.ok()
+  );
+  await architect.locator("#saveBtn").click();
+  await saved;
+  await architect.reload();
+  await expect(architect.locator("#boot")).toHaveClass(/off/);
+  const after = await fresh();
+  expect(after.map((e) => e.sub || e.type)).toEqual(["fridge-french", "stairs"]);
+  expect(after[1]).toMatchObject({ shape: "spiral", flip: true });
+});
+
 test("the architect furnishes a new room with one button", async ({ browser }) => {
   const architect = await signIn(browser, "demo_architect");
   const project = await openProject(architect, "Lakeview Family House");

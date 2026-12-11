@@ -57,6 +57,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { furnishRoom } from "../../lib/furnishRoom";
 import { STICK_RADIUS, dragLook, startingView, stickValue, toSideways, walkFov } from "../../lib/touchWalk";
 import { BODY, doorAngle, doorReach, groundUnder, swingDoor, walk, wallPieces } from "../../lib/walkPhysics";
+import { MODELS, MODEL_BY_ID, catalogRow } from "./models";
+import { plan as planSymbols, bar as barBetween } from "./models/helpers";
 
 /**
  * Start the studio inside `root` and return the function that shuts it down.
@@ -643,7 +645,8 @@ function wallSnap(el, c, reach = WALL_SNAP, f){
  * are the ones this helps most.
  */
 function wallSnappable(el){
-  return el.type === 'furniture' && el.sub !== 'rug' && !catItem(el.sub).ceiling;
+  const c = catItem(el.sub);
+  return el.type === 'furniture' && el.sub !== 'rug' && !c.ceiling && !c.free && !c.onTop;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1140,6 +1143,33 @@ function cyl(rTop, rBot, h, mat, x, y, z, seg){
   m.castShadow = m.receiveShadow = true;
   return m;
 }
+// A material that gives off light: lamp shades, bulbs, a display. It lights
+// nothing else, which is deliberate — a real light per lamp would cost a frame
+// each, and a scene full of fittings has dozens.
+const _glow = {};
+function glow(hex, power){
+  const k = hex + '|' + power;
+  if (!_glow[k]) _glow[k] = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(hex), emissive: new THREE.Color(hex),
+    emissiveIntensity: power === undefined ? .8 : power, roughness: .5
+  });
+  return _glow[k];
+}
+// See-through cloth or water: a mosquito net, a voile curtain, an aquarium.
+const _sheer = {};
+function sheer(hex, opacity){
+  const k = hex + '|' + opacity;
+  if (!_sheer[k]) _sheer[k] = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(hex), roughness: .9, transparent: true, opacity,
+    side: THREE.DoubleSide, depthWrite: false
+  });
+  return _sheer[k];
+}
+/**
+ * What the generated models in ./models are given to draw with. They never
+ * import this file, so a test can build them with stand-ins for these.
+ */
+const modelKit = { THREE, box, cyl, soft, solid, shade, getMat, glow, sheer };
 
 // ══════════════════════════════════════════════════════════════════
 //  KIT MODELS — Kenney's four kits, loaded from /public/kits
@@ -1420,7 +1450,9 @@ const CATALOG = [
   { id:'desk',       name:'Study Desk',    cat:'Work',    w:4.0, d:2.0,  h:2.5 },
   { id:'bookshelf',  name:'Bookshelf',     cat:'Work',    w:3.0, d:1.2,  h:6.0 },
   { id:'plant',      name:'Planter',       cat:'Decor',   w:1.8, d:1.8,  h:4.5 },
-  { id:'ac',         name:'Split AC',      cat:'Decor',   w:3.0, d:0.8,  h:1.1, mountY:7.2 }
+  { id:'ac',         name:'Split AC',      cat:'Decor',   w:3.0, d:0.8,  h:1.1, mountY:7.2 },
+  // Everything drawn from numbers in ./models, after the original twenty-three.
+  ...MODELS.map(catalogRow)
 ];
 // A kit id carries a slash, so it never collides with a CATALOG id and both
 // kinds of item can be looked up through the one call the rest of the file
@@ -1480,6 +1512,13 @@ function buildFurniture(el){
   const dark   = solid('#3b3f46', .5, .35);
   const white  = solid('#f3f3f1', .55, 0);
   const chrome = solid('#c8ccd2', .25, .9);
+
+  // The models in ./models draw themselves from the same width, depth and height.
+  const model = MODEL_BY_ID.get(el.sub);
+  if (model){
+    model.build(g, el, { ...modelKit, wood });
+    return g;
+  }
 
   switch (el.sub){
     case 'bed-king': case 'bed-single': {
@@ -1671,36 +1710,168 @@ function miniChair(x, z, rot, wood, cloth, parent){
 }
 
 // ── Stairs (parametric: rise is taken from the floor height) ───────
-function buildStairs(el){
-  const g = new THREE.Group();
+// A stair has one of four shapes, `el.shape`: straight (the default, and what
+// every stair drawn before the others existed is), an L with a landing at the
+// corner, a U that doubles back on itself, or a spiral round a column.
+// `w` by `run` is the box a stair fits in whatever its shape. A spiral's box
+// is square, so its depth is its width, which is `w` (the diameter).
+const STAIR_SHAPES = [['straight', 'Straight'], ['l', 'L-shaped'], ['u', 'U-shaped'], ['spiral', 'Spiral']];
+const isSpiral = el => el.shape === 'spiral';
+/** How deep a stair's box is on the plan. */
+const stairRun = el => isSpiral(el) ? (el.w || 4.5) : (el.run || 8);
+/** Which rails are drawn: only a straight flight can have just one side. */
+const stairSides = el => (el.shape === 'l' || el.shape === 'u' || isSpiral(el)) ? [-1, 1]
+  : [-1, 1].filter(s => !(s < 0 && el.railSide === 'right') && !(s > 0 && el.railSide === 'left'));
+
+/**
+ * Where the parts of a straight, L or U stair sit, in the stair's own frame:
+ * across is x, and the first flight climbs towards +z.
+ *
+ * A flight is { x, z, turn, w, len, n, y0 }: its middle, the quarter turns it
+ * is rotated by (0 climbs towards +z), its width and length, how many steps it
+ * has and the height it starts from. A landing is one more step, as wide and
+ * deep as it is drawn, with the `edges` that carry a rail. Every flight and
+ * landing is counted in the stair's `n` steps, so the top one is level with
+ * the floor above, as it is for a straight stair.
+ */
+function stairLayout(el){
   const rise = el.rise || DEF.floorH;
   const n = Math.max(4, Math.round(rise / 0.62));
-  const riser = rise / n, tread = el.run ? el.run / n : 0.92;
-  const wood = getMat(el.mat && MATS[el.mat] ? el.mat : 'oak');
-  const total = tread * n;
-  for (let i = 0; i < n; i++){
-    const s = box(el.w, riser, tread, wood, 0, riser*(i + .5), -total/2 + tread*(i + .5));
-    g.add(s);
-    if (i > 0) g.add(box(el.w, riser*i, .06, solid('#e9e7e2', .9, 0), 0, riser*i/2, -total/2 + tread*i - tread/2 + .03, false));
+  const riser = rise / n;
+  const w = el.w || 3.6, run = el.run || 0.92*n;
+  const shape = el.shape === 'l' || el.shape === 'u' ? el.shape : 'straight';
+  const mir = el.flip ? -1 : 1;           // 1, or -1 to build the mirror image
+  const flights = [], landings = [];
+  if (shape === 'l'){
+    const fw = clamp(el.fw || 3.2, 2, Math.max(2, Math.min(w, run) - 3));
+    const L1 = run - fw, L2 = w - fw;
+    const n1 = clamp(Math.round((n - 1)*L1/(L1 + L2)), 1, n - 2), n2 = n - 1 - n1;
+    const lx = mir*(-w/2 + fw/2), lz = run/2 - fw/2, top = (n1 + 1)*riser;
+    flights.push({ x: lx, z: -run/2 + L1/2, turn: 0, w: fw, len: L1, n: n1, y0: 0 });
+    // The landing carries a rail on its two outer sides.
+    const outer = mir*(-w/2 + .08), back = run/2 - .08, inner = mir*(-w/2 + fw);
+    landings.push({ x: lx, z: lz, w: fw, d: fw, top, edges: [[outer, lz - fw/2, outer, back], [outer, back, inner, back]] });
+    flights.push({ x: mir*(-w/2 + fw + L2/2), z: lz, turn: -mir*Math.PI/2, w: fw, len: L2, n: n2, y0: top });
+  } else if (shape === 'u'){
+    const fw = (w - .4)/2, L = run - fw;
+    const n1 = Math.floor((n - 1)/2), n2 = n - 1 - n1, lz = run/2 - fw/2, top = (n1 + 1)*riser;
+    const left = mir*(-w/2 + .08), right = mir*(w/2 - .08), back = run/2 - .08;
+    flights.push({ x: mir*(-w/2 + fw/2), z: -run/2 + L/2, turn: 0, w: fw, len: L, n: n1, y0: 0 });
+    landings.push({ x: 0, z: lz, w, d: fw, top, edges: [[left, lz - fw/2, left, back], [left, back, right, back], [right, back, right, lz - fw/2]] });
+    flights.push({ x: mir*(w/2 - fw/2), z: -run/2 + L/2, turn: Math.PI, w: fw, len: L, n: n2, y0: top });
+  } else {
+    flights.push({ x: 0, z: 0, turn: 0, w, len: run, n, y0: 0 });
   }
-  if (el.rail !== false){
-    const rail = solid('#2b2d31', .4, .6);
-    for (const s of [-1, 1]){
-      if (s < 0 && el.railSide === 'right') continue;
-      if (s > 0 && el.railSide === 'left') continue;
-      const x = s*(el.w/2 - .08);
-      const len = Math.hypot(total, rise);
-      const bar = box(.09, .09, len, rail, x, rise/2 + 2.9, 0, false);
-      bar.rotation.x = -Math.atan2(rise, total);
-      g.add(bar);
-      const posts = Math.max(2, Math.round(n/3));
-      for (let p = 0; p <= posts; p++){
-        const t = p/posts;
-        g.add(box(.07, 2.9, .07, rail, x, rise*t + 1.45, -total/2 + total*t, false));
-      }
+  return { shape, rise, n, riser, w, run, flights, landings };
+}
+
+/** What a spiral stair is made of: its size, and how far round each step goes. */
+function spiralOf(el){
+  const rise = el.rise || DEF.floorH;
+  const n = Math.max(4, Math.round(rise / 0.62));
+  const sweep = clamp(el.sweep || 330, 180, 360)*Math.PI/180;
+  return { rise, n, riser: rise/n, R: (el.w || 4.5)/2, inner: .3, sweep, a: sweep/n, mir: el.flip ? -1 : 1 };
+}
+/**
+ * A point `r` feet from the middle of a spiral once it has turned by `phi`, in
+ * the stair's own frame. The first step is on the -z side, and the stair goes
+ * on towards +x (the other way when mirrored).
+ */
+const spiralAt = (sp, phi, r) => [sp.mir*Math.sin(phi)*r, -Math.cos(phi)*r];
+/** The steps whose posts carry the rail: the first and last few are left open to step on and off by. */
+const spiralRailSteps = sp => { const out = []; for (let k = 1; k < sp.n - 2; k++) out.push(k); return out; };
+
+function buildFlight(f, riser, wood){
+  const fg = new THREE.Group();
+  const tread = f.len / f.n;
+  for (let i = 0; i < f.n; i++){
+    fg.add(box(f.w, riser, tread, wood, 0, f.y0 + riser*(i + .5), -f.len/2 + tread*(i + .5)));
+    // A flight that starts in the air also has a board under its first step.
+    if (i > 0 || f.y0 > 0){
+      const hh = f.y0 + riser*i;
+      fg.add(box(f.w, hh, .06, solid('#e9e7e2', .9, 0), 0, hh/2, -f.len/2 + tread*Math.max(i - .5, .5) + .03, false));
     }
   }
-  g.userData.footprint = { w: el.w, d: total };
+  fg.position.set(f.x, 0, f.z);
+  fg.rotation.y = -f.turn;
+  return fg;
+}
+
+/** A handrail up each side of a flight in `sides`, with a post every few steps. */
+function addFlightRails(fg, f, riser, rail, sides){
+  const climb = f.n*riser;
+  for (const s of sides){
+    const x = s*(f.w/2 - .08);
+    const handrail = box(.09, .09, Math.hypot(f.len, climb), rail, x, f.y0 + climb/2 + 2.9, 0, false);
+    handrail.rotation.x = -Math.atan2(climb, f.len);
+    fg.add(handrail);
+    const posts = Math.max(2, Math.round(f.n/3));
+    for (let p = 0; p <= posts; p++){
+      const t = p/posts;
+      fg.add(box(.07, 2.9, .07, rail, x, f.y0 + climb*t + 1.45, -f.len/2 + f.len*t, false));
+    }
+  }
+}
+
+/** A landing is a step as wide as the stair, on a block down to the floor, with a rail round its outer sides. */
+function buildLanding(l, riser, wood, rail){
+  const lg = new THREE.Group();
+  lg.add(box(l.w, riser, l.d, wood, l.x, l.top - riser/2, l.z));
+  if (l.top > riser) lg.add(box(l.w - .1, l.top - riser, l.d - .1, solid('#e9e7e2', .9, 0), l.x, (l.top - riser)/2, l.z, false));
+  if (!rail) return lg;
+  for (const [x0, z0, x1, z1] of l.edges){
+    lg.add(barBetween(modelKit, [x0, l.top + 2.9, z0], [x1, l.top + 2.9, z1], .09, rail));
+    for (const [x, z] of [[x0, z0], [x1, z1]]) lg.add(box(.07, 2.9, .07, rail, x, l.top + 1.45, z, false));
+  }
+  return lg;
+}
+
+/** A spiral stair: wedge treads climbing round a steel column, with a rail up the outside. */
+function buildSpiral(el){
+  const g = new THREE.Group();
+  const sp = spiralOf(el);
+  const wood = getMat(el.mat && MATS[el.mat] ? el.mat : 'oak');
+  const steel = solid('#2b2d31', .4, .6);
+  const thick = Math.min(.25, sp.riser*.5);
+  for (let k = 0; k < sp.n; k++){
+    // A cylinder wedge: three.js measures its angle from +z towards +x, which
+    // is why the start is worked back from the stair's own angle.
+    const phi = k*sp.a;
+    const start = sp.mir > 0 ? Math.PI - (phi + sp.a) : Math.PI + phi;
+    const tread = new THREE.Mesh(new THREE.CylinderGeometry(sp.R, sp.R, thick, Math.max(2, Math.ceil(sp.a/.12)), 1, false, start, sp.a), wood);
+    tread.position.y = sp.riser*(k + 1) - thick/2;
+    tread.castShadow = tread.receiveShadow = true;
+    g.add(tread);
+  }
+  g.add(cyl(sp.inner, sp.inner, sp.rise, steel, 0, sp.rise/2, 0, 14));
+  if (el.rail !== false){
+    const r = sp.R - .08;
+    let last = null;
+    for (const k of spiralRailSteps(sp)){
+      const [x, z] = spiralAt(sp, (k + .5)*sp.a, r), base = sp.riser*(k + 1);
+      g.add(box(.07, 2.9, .07, steel, x, base + 1.45, z, false));
+      const tip = [x, base + 2.9, z];
+      if (last) g.add(barBetween(modelKit, last, tip, .09, steel));
+      last = tip;
+    }
+  }
+  g.userData.footprint = { w: el.w, d: el.w };
+  return g;
+}
+
+function buildStairs(el){
+  if (isSpiral(el)) return buildSpiral(el);
+  const g = new THREE.Group();
+  const L = stairLayout(el);
+  const wood = getMat(el.mat && MATS[el.mat] ? el.mat : 'oak');
+  const rail = el.rail !== false ? solid('#2b2d31', .4, .6) : null;
+  for (const f of L.flights){
+    const fg = buildFlight(f, L.riser, wood);
+    if (rail) addFlightRails(fg, f, L.riser, rail, stairSides(el));
+    g.add(fg);
+  }
+  for (const l of L.landings) g.add(buildLanding(l, L.riser, wood, rail));
+  g.userData.footprint = { w: L.w, d: L.run };
   return g;
 }
 
@@ -1956,7 +2127,35 @@ function rectAt(x, z, w, d, rot){
     .map(p => [x + p[0]*c - p[1]*s, z + p[0]*s + p[1]*c]);
 }
 function stairRect(el){
-  return rectAt(el.x, el.z, (el.w || 3.6) + DEF.stairGap*2, (el.run || 8) + DEF.stairGap*2, el.rot);
+  return rectAt(el.x, el.z, (el.w || 3.6) + DEF.stairGap*2, stairRun(el) + DEF.stairGap*2, el.rot);
+}
+
+/**
+ * The outline of a stair on the plan, in its own frame, `gap` feet out from
+ * the steps. A straight or U-shaped stair fills its box, an L fills two arms of
+ * it, and a spiral is a circle.
+ */
+function stairPoly(el, gap){
+  const w = el.w || 3.6, run = stairRun(el), g = gap, mir = el.flip ? -1 : 1;
+  if (isSpiral(el)){
+    const r = w/2 + g;
+    return Array.from({ length: 28 }, (_, i) => [Math.cos(i/28*Math.PI*2)*r, Math.sin(i/28*Math.PI*2)*r]);
+  }
+  if (el.shape === 'l'){
+    const fw = stairLayout(el).flights[0].w;
+    return [[-w/2 - g, -run/2 - g], [-w/2 + fw + g, -run/2 - g], [-w/2 + fw + g, run/2 - fw - g],
+            [w/2 + g, run/2 - fw - g], [w/2 + g, run/2 + g], [-w/2 - g, run/2 + g]].map(([x, z]) => [mir*x, z]);
+  }
+  return [[-w/2 - g, -run/2 - g], [w/2 + g, -run/2 - g], [w/2 + g, run/2 + g], [-w/2 - g, run/2 + g]];
+}
+/**
+ * The opening a stair needs, as the corners of a polygon on the plan. It is
+ * the shape of the stair, not its box, so an L-shaped stair does not cut away
+ * the corner it leaves empty.
+ */
+function stairOutline(el){
+  const c = Math.cos(el.rot || 0), s = Math.sin(el.rot || 0);
+  return stairPoly(el, DEF.stairGap).map(([x, z]) => [el.x + x*c - z*s, el.z + x*s + z*c]);
 }
 
 /**
@@ -1971,7 +2170,7 @@ function stairRect(el){
 function stairRects(fi){
   const f = P.floors[fi];
   if (!f) return [];
-  return f.elements.filter(e => e.type === 'stairs' && e.cut !== false).map(stairRect);
+  return f.elements.filter(e => e.type === 'stairs' && e.cut !== false).map(stairOutline);
 }
 
 function buildSlab(room, elev, matId, thick, isCeiling, cuts){
@@ -2208,7 +2407,7 @@ function buildGizmos(){
   }
   else {
     const size = { w: el.w || 2, d: el.d || 2, h: el.h || 2 };
-    if (el.type === 'stairs'){ size.d = (el.run || 8); size.h = el.rise || DEF.floorH; }
+    if (el.type === 'stairs'){ size.d = stairRun(el); size.h = el.rise || DEF.floorH; }
     const g = new THREE.Group();
     const bx = new THREE.BoxGeometry(size.w, size.h, size.d);
     const line = new THREE.LineSegments(new THREE.EdgesGeometry(bx), SEL_LINE);
@@ -2514,7 +2713,11 @@ function buildWalkWorld(){
         // A rug or a mat lies on the floor and is walked over, never into, even
         // by someone coming up a stairwell it reaches over the edge of.
         if (!e.mountY && h < BODY.step) continue;
-        solids.push({ x: e.x, z: e.z, hw: (e.w || 2)/2, hd: (e.d || 2)/2, rot: e.rot || 0,
+        // Curtains and nets are brushed aside, and a tree only blocks at its trunk.
+        const row = e.type === 'furniture' ? catItem(e.sub) : {};
+        if (row.through) continue;
+        const core = row.core || 1;
+        solids.push({ x: e.x, z: e.z, hw: (e.w || 2)/2*core, hd: (e.d || 2)/2*core, rot: e.rot || 0,
           bottom, top: bottom + h });
       }
     }
@@ -2593,18 +2796,51 @@ function swingDoors(dt){
  * buildStairs() sizes them.
  */
 function stairSolids(e, elev, out){
-  const rise = e.rise || DEF.floorH;
-  const n = Math.max(4, Math.round(rise / 0.62));
-  const run = e.run ? e.run : 0.92 * n;
-  const w = e.w || 3.6, rot = e.rot || 0;
-  out.push({ x: e.x, z: e.z, hw: w/2, hd: run/2, rot, bottom: elev, top: elev, rise, walkable: true });
-  if (e.rail === false) return;
-  for (const s of [-1, 1]){
-    if (s < 0 && e.railSide === 'right') continue;
-    if (s > 0 && e.railSide === 'left') continue;
-    const off = s * (w/2 - .08);        // where buildStairs() puts the rail
-    out.push({ x: e.x + off*Math.cos(rot), z: e.z + off*Math.sin(rot), hw: .05, hd: run/2, rot,
-      bottom: elev, top: elev + 2.9, rise });
+  const rot = e.rot || 0, c = Math.cos(rot), sn = Math.sin(rot);
+  const at = (x, z) => [e.x + x*c - z*sn, e.z + x*sn + z*c];     // a point of the stair's own frame, on the plan
+  // A thin wall of rail from a to b (points of the stair's frame). It stands
+  // from the floor up to `top` at a, and `climb` higher at b.
+  const railBar = (a, b, top, climb) => {
+    const [ax, az] = at(a[0], a[1]), [bx, bz] = at(b[0], b[1]);
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    if (len < .01) return;
+    out.push({ x: (ax + bx)/2, z: (az + bz)/2, hw: .05, hd: len/2, rot: Math.atan2(-dx, dz),
+      bottom: elev, top: elev + top, rise: climb || undefined });
+  };
+
+  if (isSpiral(e)){
+    const sp = spiralOf(e);
+    // The treads are one ramp that winds round, and the column is a post.
+    out.push({ x: e.x, z: e.z, hw: sp.R, hd: sp.R, rot, bottom: elev, top: elev, rise: sp.rise, walkable: true,
+      spiral: { inner: sp.inner, outer: sp.R, start: 0, sweep: sp.sweep, flip: !!e.flip } });
+    out.push({ x: e.x, z: e.z, hw: sp.inner, hd: sp.inner, rot, bottom: elev, top: elev + sp.rise });
+    if (e.rail === false) return;
+    const steps = spiralRailSteps(sp);
+    for (let i = 0; i + 1 < steps.length; i++){
+      const k = steps[i];
+      railBar(spiralAt(sp, (k + .5)*sp.a, sp.R - .08), spiralAt(sp, (k + 1.5)*sp.a, sp.R - .08), sp.riser*(k + 1) + 2.9, sp.riser);
+    }
+    return;
+  }
+
+  // Straight, L and U: each flight is a ramp, each landing a flat step, and
+  // the rails are walls along them, as buildStairs() draws them.
+  const L = stairLayout(e);
+  for (const f of L.flights){
+    const [fx, fz] = at(f.x, f.z), turned = rot + f.turn, climb = f.n*L.riser;
+    out.push({ x: fx, z: fz, hw: f.w/2, hd: f.len/2, rot: turned, bottom: elev, top: elev + f.y0, rise: climb, walkable: true });
+    if (e.rail === false) continue;
+    for (const s of stairSides(e)){
+      const off = s*(f.w/2 - .08);        // where buildStairs() puts the rail
+      out.push({ x: fx + off*Math.cos(turned), z: fz + off*Math.sin(turned), hw: .05, hd: f.len/2, rot: turned,
+        bottom: elev, top: elev + f.y0 + 2.9, rise: climb });
+    }
+  }
+  for (const l of L.landings){
+    const [lx, lz] = at(l.x, l.z);
+    out.push({ x: lx, z: lz, hw: l.w/2, hd: l.d/2, rot, bottom: elev, top: elev + l.top, walkable: true });
+    if (e.rail === false) continue;
+    for (const [x0, z0, x1, z1] of l.edges) railBar([x0, z0], [x1, z1], l.top + 2.9, 0);
   }
 }
 
@@ -3074,7 +3310,7 @@ function drawOpening2D(e){
 // carried around by its own rotation. Shared by the 2D drawing and hit-test.
 const ROTATABLE = t => t === 'furniture' || t === 'stairs' || t === 'column';
 function rotHandlePos(e){
-  const d = (e.type === 'stairs' ? (e.run || 8) : (e.d || 2));
+  const d = (e.type === 'stairs' ? stairRun(e) : (e.d || 2));
   const gap = d/2 + Math.max(1.1, 24/cam2.s);
   const r = e.rot || 0;
   return [e.x - Math.sin(r)*gap, e.z + Math.cos(r)*gap];
@@ -3087,7 +3323,7 @@ function drawObject2D(e){
   g2.translate(c[0], c[1]);
   g2.rotate(e.rot || 0);
   const w = (e.w || 2)*cam2.s;
-  const d = ((e.type === 'stairs' ? (e.run || 8) : e.d) || 2)*cam2.s;
+  const d = (e.type === 'stairs' ? stairRun(e) : (e.d || 2))*cam2.s;
   g2.strokeStyle = isSel ? PAL.sel : (isHov ? PAL.hov : PAL.furn);
   g2.fillStyle = isSel ? PAL.selFill : PAL.furnFill;
   g2.lineWidth = isSel ? 2 : 1.3;
@@ -3141,6 +3377,67 @@ function rr(x, y, w, h, r){
   g2.arcTo(x, y+h, x, y, r); g2.arcTo(x, y, x+w, y, r); g2.closePath();
 }
 
+/**
+ * An L, U or spiral stair on the plan: its outline, a line for every step, and
+ * an arrow along the way up. Drawn about the stair's middle, in feet scaled by
+ * `S`, inside the turn the caller has already made for its rotation.
+ */
+function stairSymbol2D(e, S){
+  const px = p => [p[0]*S, p[1]*S];
+  const path = pts => { g2.beginPath(); pts.map(px).forEach((p, i) => i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1])); };
+  // The head of an arrow at `tip`, pointing along (dx, dz).
+  const head = (tip, dx, dz) => {
+    const len = Math.hypot(dx, dz) || 1, ux = dx/len, uz = dz/len, a = Math.max(5, .45*S);
+    const [tx, ty] = px(tip);
+    g2.beginPath();
+    g2.moveTo(tx - ux*a - uz*a*.55, ty - uz*a + ux*a*.55); g2.lineTo(tx, ty); g2.lineTo(tx - ux*a + uz*a*.55, ty - uz*a - ux*a*.55);
+    g2.stroke();
+  };
+  const line = () => { g2.fill(); g2.stroke(); };
+  if (isSpiral(e)){
+    const sp = spiralOf(e);
+    g2.beginPath(); g2.arc(0, 0, sp.R*S, 0, 7); line();
+    g2.beginPath(); g2.arc(0, 0, sp.inner*S, 0, 7); g2.stroke();
+    g2.beginPath();
+    for (let k = 0; k <= sp.n; k++){
+      const a = px(spiralAt(sp, k*sp.a, sp.inner)), b = px(spiralAt(sp, k*sp.a, sp.R));
+      g2.moveTo(a[0], a[1]); g2.lineTo(b[0], b[1]);
+    }
+    g2.stroke();
+    // The way up: an arc round the middle of the treads, ending in a head.
+    const r = (sp.R + sp.inner)/2, from = sp.a*.5, to = sp.sweep - sp.a*.5;
+    const arc = [];
+    for (let i = 0; i <= 24; i++) arc.push(spiralAt(sp, from + (to - from)*i/24, r));
+    path(arc); g2.lineWidth = 1.6; g2.stroke();
+    const end = arc[24], before = arc[23];
+    head(end, end[0] - before[0], end[1] - before[1]);
+    return;
+  }
+  const L = stairLayout(e);
+  path(stairPoly(e, 0)); g2.closePath(); line();
+  g2.beginPath();
+  for (const f of L.flights){
+    // Which way the flight climbs, and across it.
+    const dx = -Math.sin(f.turn), dz = Math.cos(f.turn), cx = Math.cos(f.turn), cz = Math.sin(f.turn);
+    for (let i = 0; i <= f.n; i++){
+      const along = -f.len/2 + f.len*i/f.n;
+      const mx = f.x + dx*along, mz = f.z + dz*along;
+      const a = px([mx - cx*f.w/2, mz - cz*f.w/2]), b = px([mx + cx*f.w/2, mz + cz*f.w/2]);
+      g2.moveTo(a[0], a[1]); g2.lineTo(b[0], b[1]);
+    }
+  }
+  g2.stroke();
+  // The arrow follows the flights from the foot of the first to the top of the last.
+  const way = [];
+  for (const f of L.flights){
+    const dx = -Math.sin(f.turn), dz = Math.cos(f.turn);
+    way.push([f.x - dx*f.len*.4, f.z - dz*f.len*.4], [f.x + dx*f.len*.4, f.z + dz*f.len*.4]);
+  }
+  path(way); g2.lineWidth = 1.6; g2.stroke();
+  const last = L.flights[L.flights.length - 1];
+  head(way[way.length - 1], -Math.sin(last.turn), Math.cos(last.turn));
+}
+
 function icon2D(e, x, y, w, h){
   const S = cam2.s;
   const line = () => { g2.fill(); g2.stroke(); };
@@ -3151,14 +3448,17 @@ function icon2D(e, x, y, w, h){
     return;
   }
   if (e.type === 'stairs'){
+    if (e.shape && e.shape !== 'straight') return stairSymbol2D(e, S);
     rr(x, y, w, h, 1); line();
     const n = Math.max(3, Math.round((e.rise || DEF.floorH)/0.62));
     g2.beginPath();
     for (let i = 1; i < n; i++){ const yy = y + h*i/n; g2.moveTo(x, yy); g2.lineTo(x + w, yy); }
     g2.stroke();
-    g2.beginPath();                                    // up arrow
-    g2.moveTo(0, y + h*.85); g2.lineTo(0, y + h*.15);
-    g2.moveTo(-w*.13, y + h*.28); g2.lineTo(0, y + h*.15); g2.lineTo(w*.13, y + h*.28);
+    // The way up. The flight climbs towards the bottom of the symbol (+z), as
+    // the 3D steps and the walk both do, so the arrow points there.
+    g2.beginPath();
+    g2.moveTo(0, y + h*.15); g2.lineTo(0, y + h*.85);
+    g2.moveTo(-w*.13, y + h*.72); g2.lineTo(0, y + h*.85); g2.lineTo(w*.13, y + h*.72);
     g2.lineWidth = 1.6; g2.stroke();
     return;
   }
@@ -3237,8 +3537,11 @@ function icon2D(e, x, y, w, h){
     case 'rug':
       g2.setLineDash([5,4]); rr(x, y, w, h, 2); g2.fillStyle = PAL.rug; line(); g2.setLineDash([]);
       break;
-    default:
-      rr(x, y, w, h, 2); line();
+    default: {
+      const own = MODEL_BY_ID.get(e.sub);
+      if (own) (own.plan || (own.round ? planSymbols.round : planSymbols.box))(g2, x, y, w, h, { rr, line, S });
+      else { rr(x, y, w, h, 2); line(); }
+    }
   }
 }
 
@@ -3343,7 +3646,7 @@ function drawMeasure2D(){
  * travel. The flight itself carries the UP arrow on the plan of the level it
  * belongs to.
  *
- * The rectangle comes from `stairRect()` — the same one the slab is cut with,
+ * The outline comes from `stairOutline()` — the same one the slab is cut with,
  * so the drawing and the geometry can never disagree.
  */
 function drawStairVoid2D(){
@@ -3351,7 +3654,7 @@ function drawStairVoid2D(){
   if (!below) return;
   for (const e of below.elements){
     if (e.type !== 'stairs' || e.cut === false) continue;
-    const pts = stairRect(e).map(w2s);
+    const pts = stairOutline(e).map(w2s);
     g2.save();
     g2.setLineDash([6, 4]);
     g2.strokeStyle = PAL.faint;
@@ -3438,6 +3741,7 @@ function fit2D(){
 // ══════════════════════════════════════════════════════════════════
 let draft = null;          // in-progress geometry
 let pendingSub = 'sofa';   // catalogue item armed for placement
+let pendingStairShape = 'straight';   // which stair the Stairs tool places
 let drag = null;           // active drag operation
 let kitAxis = 'type';      // how the Library files its models: type | room | kit
 let kitOpen = null;        // the one superclass currently expanded
@@ -3484,8 +3788,11 @@ function renderRail(){
   $('#railFloor').onclick = addFloor;
 }
 
-function setTool(t){
+function setTool(t, keepShape){
   tool = t;
+  // The Stairs button and its key always give a straight flight; the other
+  // shapes are armed from the Library, which passes `keepShape`.
+  if (!(t === 'stairs' && keepShape)) pendingStairShape = 'straight';
   draft = null; setGhost(null);
   if (t !== 'measure') measure = null;
   $$('#rail [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
@@ -3551,11 +3858,15 @@ function addObject(kind, sub, x, z){
     // Something that hangs keeps the height it hangs at. Everything else looks
     // for a surface first, so a lamp dropped on a desk lands on the desk.
     let mountY = startMountY(c);
-    if (mountY === 0 && c.id !== 'rug') mountY = surfaceUnder(x, z, null);
+    if (mountY === 0 && c.id !== 'rug' && !c.grounded) mountY = surfaceUnder(x, z, null);
     e = { id: uid(), type:'furniture', sub, x, z, rot: 0, w: c.w, d: c.d, h: c.h, mat: null, mountY };
   } else if (kind === 'stairs'){
     const rise = nextElevGap();
     e = { id: uid(), type:'stairs', x, z, rot: 0, w: 3.6, rise, run: Math.max(6, Math.round(rise/0.62)*0.92), mat:'oak', rail: true };
+    // The other shapes need more room to turn in than a straight flight.
+    if (pendingStairShape === 'l') Object.assign(e, { shape: 'l', w: 8, run: 11 });
+    else if (pendingStairShape === 'u') Object.assign(e, { shape: 'u', w: 7, run: 11 });
+    else if (pendingStairShape === 'spiral') Object.assign(e, { shape: 'spiral', w: 5, run: 5, sweep: 330 });
   } else {
     e = { id: uid(), type:'column', x, z, rot: 0, w: 1.2, d: 1.2, h: floor().height, shape:'square', mat:'concrete' };
   }
@@ -3626,7 +3937,7 @@ function selectAt(p, is3D, pickInfo){
       } else if (e.type !== 'wall'){
         const dx = p[0] - e.x, dz = p[1] - e.z, a = -(e.rot || 0);
         const lx = dx*Math.cos(a) - dz*Math.sin(a), lz = dx*Math.sin(a) + dz*Math.cos(a);
-        const hw = (e.w || 2)/2, hd = ((e.type === 'stairs' ? e.run : e.d) || 2)/2;
+        const hw = (e.w || 2)/2, hd = (e.type === 'stairs' ? stairRun(e) : (e.d || 2))/2;
         if (Math.abs(lx) < hw && Math.abs(lz) < hd) return { id: e.id };
       }
     }
@@ -4338,16 +4649,25 @@ function renderProps(force){
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20h4v-4h4v-4h4V8h4V4"/></svg>');
     h += roomJump(el);
     h += `<div class="sec"><div class="sec-t">Geometry</div>`;
-    h += fNum('Width', ICO.len, () => el.w, v => el.w = clamp(v, 2, 12));
+    const shape = el.shape || 'straight', round = isSpiral(el);
+    h += fSel('Shape', ICO.len, STAIR_SHAPES, () => shape, v => setStairShape(el, v));
+    // An L, a U and a spiral have to be wide enough to turn in.
+    h += fNum(round ? 'Diameter' : 'Width', ICO.len, () => el.w, v => {
+      el.w = clamp(v, round ? 4 : shape === 'straight' ? 2 : 5, round ? 10 : 16);
+      if (round) el.run = el.w;
+    });
     h += fNum('Total rise', ICO.hgt, () => el.rise, v => el.rise = clamp(v, 3, 25));
-    h += fNum('Total run', ICO.len, () => el.run, v => el.run = clamp(v, 3, 40));
-    h += fRead('Steps', n + ' × ' + U.fmt(el.run/n) + ' tread');
+    if (!round) h += fNum('Total run', ICO.len, () => el.run, v => el.run = clamp(v, shape === 'straight' ? 3 : 6, 40));
+    if (shape === 'l') h += fNum('Flight width', ICO.len, () => stairLayout(el).flights[0].w, v => el.fw = clamp(v, 2, 8));
+    if (round) h += fNum('Turn', ICO.rot, () => el.sweep || 330, v => el.sweep = clamp(v, 180, 360), { raw:true, unit:'°', step:15, dp:0 });
+    h += fRead('Steps', shape === 'straight' ? n + ' × ' + U.fmt(el.run/n) + ' tread' : n + ' steps');
     h += fNum('Rotation', ICO.rot, () => (el.rot||0)*180/Math.PI, v => el.rot = v*Math.PI/180, { raw:true, unit:'°', step:15, dp:0 });
+    if (shape !== 'straight') h += fToggle(round ? 'Turns anticlockwise' : 'Mirror', () => !!el.flip, v => el.flip = v || undefined);
     h += fToggle('Railing', () => el.rail !== false, v => el.rail = v);
     // `buildStairs` has always honoured railSide; nothing ever wrote it, so a
     // one-sided rail was unreachable. The renderer needs no change — the two
     // `continue` lines in its rail loop were already waiting for this.
-    if (el.rail !== false)
+    if (el.rail !== false && shape === 'straight')
       h += fSel('Rail side', ICO.len, [['both','Both sides'],['left','Left only'],['right','Right only']],
         () => el.railSide || 'both',
         v => el.railSide = v === 'both' ? undefined : v);
@@ -4476,11 +4796,25 @@ function roomJump(el){
  * notices; on the top storey there is none, so the stair's own ceiling stands
  * in for it.
  */
+/**
+ * Changes a stair to another shape, and makes its box a size that suits it: a
+ * spiral is round, an L or a U needs room to turn, and going back to straight
+ * gives the run its usual length again.
+ */
+function setStairShape(el, shape){
+  if (shape === (el.shape || 'straight')) return;
+  el.shape = shape === 'straight' ? undefined : shape;
+  const n = Math.max(4, Math.round((el.rise || DEF.floorH)/0.62));
+  if (shape === 'spiral'){ el.w = clamp(el.w, 4, 8); el.run = el.w; }
+  else if (shape === 'straight'){ el.w = clamp(el.w, 2.5, 5); el.run = Math.max(6, Math.round(n*0.92)); }
+  else { el.w = Math.max(el.w || 0, shape === 'l' ? 8 : 7); el.run = Math.max(el.run || 0, 11); }
+}
+
 function stairCutNote(el){
   if (el.cut === false) return '';
   const fi = P.floors.indexOf(floorOf(el));
   const target = P.floors[fi + 1] || P.floors[fi];
-  const rect = stairRect(el);
+  const rect = stairOutline(el);
   if (detectRooms(target).some(r => rect.every(p => pointInPoly(p, r.poly)))) return '';
   return `<div class="note"><span class="i">i</span><div>No opening is being cut: this stair crosses a wall on the level above, and an opening has to sit inside one room. Nudge it clear of the wall.</div></div>`;
 }
@@ -4497,33 +4831,74 @@ function matCard(id){
 function delBtn(){ return `<button class="btn danger" id="delBtn" style="width:100%;justify-content:center;margin-top:6px">Delete element</button>`; }
 
 // ── LIBRARY ───────────────────────────────────────────────────────
-function renderLib(){
-  const b = $('#tab-lib');
-  const cats = [...new Set(CATALOG.map(c => c.cat))];
-  let h = `<div class="sec"><div class="sec-t">Materials <span class="act" id="applyHint">click to apply</span></div>
-    <div class="grid3">${Object.keys(MATS).map(id => `
-      <button class="tile" data-libmat="${id}" title="${MATS[id].name} — ${MATS[id].sub}">
-        <span class="tsw" style="background-image:url(${swatch(id)})"></span>
-        <span class="tnm">${MATS[id].name}</span></button>`).join('')}</div></div>`;
-  for (const c of cats){
-    h += `<div class="sec"><div class="sec-t">${c}</div><div class="grid2">` +
-      CATALOG.filter(i => i.cat === c).map(i => `
+/** What is typed in the Library's search box. It filters the built-in models and the stair shapes. */
+let libQuery = '';
+
+/** The built-in models, grouped by heading, and the stair shapes: only what matches the search. */
+function catalogHTML(){
+  const q = libQuery.trim().toLowerCase();
+  const hit = (...words) => !q || words.some(w => w.toLowerCase().includes(q));
+  let h = '';
+  for (const c of [...new Set(CATALOG.map(c => c.cat))]){
+    const items = CATALOG.filter(i => i.cat === c && hit(i.name, i.cat, i.id));
+    if (!items.length) continue;
+    h += `<div class="sec"><div class="sec-t">${c}</div><div class="grid2">` + items.map(i => `
         <button class="tile${i.id === pendingSub ? ' on' : ''}" data-item="${i.id}" draggable="true">
           <span class="tico">${libIcon(i.id)}</span>
           <span class="tnm">${i.name}</span>
           <span class="tsz">${U.fmt(i.w)} × ${U.fmt(i.d)}</span></button>`).join('') + `</div></div>`;
   }
-  h += kitSectionHTML();
-  b.innerHTML = h;
-  wireKitSection(b);
-  wireLibDrag(b);
-  b.querySelectorAll('[data-item]').forEach(x => x.onclick = () => {
+  // The other shapes of stair, which the Stairs tool would otherwise only ever place straight.
+  const stairs = STAIR_SHAPES.filter(([, name]) => hit(name, 'stairs', 'staircase'));
+  if (stairs.length) h += `<div class="sec"><div class="sec-t">Stairs</div><div class="grid2">` + stairs.map(([id, name]) => `
+    <button class="tile${tool === 'stairs' && pendingStairShape === id ? ' on' : ''}" data-stair="${id}">
+      <span class="tico">${stairIcon(id)}</span>
+      <span class="tnm">${name}</span></button>`).join('') + `</div></div>`;
+  if (!h) h = `<div class="kit-msg">No built-in model matches “${esc(libQuery.trim())}”.</div>`;
+  return h;
+}
+
+/** Makes the tiles in `scope` do something when they are clicked or dragged. */
+function wireCatalog(scope){
+  scope.querySelectorAll('[data-stair]').forEach(x => x.onclick = () => {
+    pendingStairShape = x.dataset.stair;
+    setTool('stairs', true);
+    renderLib();
+    const name = STAIR_SHAPES.find(t => t[0] === pendingStairShape)[1].toLowerCase();
+    $('#hint').innerHTML = 'Click in the plan or the 3D view to place a <b>' + name + '</b> stair';
+    toast(name + ' stair armed — click to place');
+  });
+  wireLibDrag(scope);
+  scope.querySelectorAll('[data-item]').forEach(x => x.onclick = () => {
     pendingSub = x.dataset.item;
     setTool('furniture');
     renderLib();
     $('#hint').innerHTML = 'Click in the plan or the 3D view to place <b>' + catItem(pendingSub).name + '</b>';
     toast(catItem(pendingSub).name + ' armed — click to place');
   });
+}
+
+function renderLib(){
+  const b = $('#tab-lib');
+  // The search comes first: with the materials grid above it, it sat a screen away.
+  let h = `<div class="sec"><input class="inp full kit-search" id="libSearch" type="search" autocomplete="off"
+      placeholder="Search models: fridge, lamp, tree…" value="${esc(libQuery)}"></div>`;
+  h += `<div class="sec"><div class="sec-t">Materials <span class="act" id="applyHint">click to apply</span></div>
+    <div class="grid3">${Object.keys(MATS).map(id => `
+      <button class="tile" data-libmat="${id}" title="${MATS[id].name} — ${MATS[id].sub}">
+        <span class="tsw" style="background-image:url(${swatch(id)})"></span>
+        <span class="tnm">${MATS[id].name}</span></button>`).join('')}</div></div>`;
+  h += `<div id="libCats">${catalogHTML()}</div>`;
+  h += kitSectionHTML();
+  b.innerHTML = h;
+  wireKitSection(b);
+  wireCatalog(b);
+  // Typing redraws only the list, so the box keeps its focus and its cursor.
+  $('#libSearch').oninput = e => {
+    libQuery = e.target.value;
+    $('#libCats').innerHTML = catalogHTML();
+    wireCatalog($('#libCats'));
+  };
   b.querySelectorAll('[data-libmat]').forEach(x => x.onclick = () => {
     const id = x.dataset.libmat;
     const el = selEl();
@@ -4718,6 +5093,15 @@ function wireKitTiles(scope){
   });
 }
 
+function stairIcon(shape){
+  const M = {
+    straight: '<path d="M4 20h4v-4h4v-4h4V8h4V4"/>',
+    l: '<path d="M4 20h3v-3h3v-3h3M13 14V8h3V5h3V3M13 14h7M13 8h7"/>',
+    u: '<path d="M4 21V9h6v12M4 18h6M4 15h6M4 12h6M14 3v12h6V3M14 6h6M14 9h6M14 12h6M4 9h16"/>',
+    spiral: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.8"/><path d="M12 10.2V3M13.6 11l6 3.5M13 13.5l-3 6M10.8 13.4L5 16M10.5 11l-5.5-3.2"/>',
+  };
+  return '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">' + M[shape] + '</svg>';
+}
 function libIcon(id){
   const s = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">';
   const M = {
@@ -4745,7 +5129,8 @@ function libIcon(id){
     'plant':'<path d="M8 21h8l-1-7H9z"/><path d="M12 14c0-4 2-7 5-8-1 4-2 6-5 8zM12 14c0-4-2-7-5-8 1 4 2 6 5 8z"/>',
     'ac':'<rect x="3" y="7" width="18" height="7" rx="2"/><path d="M7 17c1-1 2-1 3 0M14 17c1-1 2-1 3 0"/>'
   };
-  return s + (M[id] || '<rect x="4" y="6" width="16" height="12" rx="2"/>') + '</svg>';
+  const own = MODEL_BY_ID.get(id);
+  return s + (M[id] || (own && own.icon) || '<rect x="4" y="6" width="16" height="12" rx="2"/>') + '</svg>';
 }
 
 // ── LAYERS / FLOORS + VERSIONS ────────────────────────────────────
@@ -5384,7 +5769,9 @@ async function furnishEmptyRooms(button){
     toast(rooms().length ? 'Every room already has furniture' : 'Draw a room first');
     return;
   }
-  const pieces = CATALOG.filter(c => !c.mountY);          // wall-hung items need no floor
+  // Wall-hung and ceiling items need no floor. Only models that say `auto` are
+  // offered, which also keeps the list inside the server's limit on its size.
+  const pieces = CATALOG.filter(c => !c.mountY && !c.ceiling && c.auto !== false);
   const before = JSON.stringify(els());
   const span = values => Math.round((Math.max(...values) - Math.min(...values)) * 10) / 10;
   button.disabled = true; button.textContent = 'Choosing furniture…';
@@ -5699,6 +6086,7 @@ window.BDS = {
   get project(){ return P; },
   get selection(){ return selEl(); },
   rooms, stats, byId, floorOf, detectRooms,
+  get catalog(){ return CATALOG; },
   setTool, setView, setCam, rebuild3D, refreshAll, loadSample, importData,
   exportGLB, exportOBJ, exportJSON,
   view2d: { w2s, s2w, fit2D, draw2D, get cam(){ return cam2; } },
