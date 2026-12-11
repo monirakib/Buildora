@@ -1,0 +1,79 @@
+name: Daily reminders
+
+# Land tax receipts about to lapse, warranties about to expire and maintenance
+# tasks coming due are checked once a day, and their owners notified.
+#
+# The API has an in-process node-cron for this (09:00 Dhaka), but on a free
+# Render instance it will rarely fire: the process is spun down after ~15
+# minutes of no traffic, and a stopped process has no timers. This workflow is
+# the trigger that actually happens. Each reminder is sent at most once, so a
+# day where both this and the in-process timer run sends nothing twice.
+#
+# Setup (repository → Settings → Secrets and variables → Actions):
+#   API_BASE_URL      e.g. https://api.buildora.software  (variable)
+#   REMINDER_SECRET   must match the API's env var        (secret)
+#
+# Without those the job skips rather than failing, so a fork or a fresh clone
+# does not show a permanently red workflow.
+
+on:
+  schedule:
+    # 03:00 UTC = 09:00 in Dhaka, the start of the working day.
+    - cron: "0 3 * * *"
+  # So a run can be started by hand to test the setup.
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the workflow is configured
+        id: config
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          REMINDER_SECRET: ${{ secrets.REMINDER_SECRET }}
+        run: |
+          if [ -z "$API_BASE_URL" ] || [ -z "$REMINDER_SECRET" ]; then
+            echo "API_BASE_URL or REMINDER_SECRET is not set — skipping."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A spun-down free instance takes the better part of a minute to boot.
+      # Waking it with a cheap health check first keeps the real request fast.
+      - name: Wake the API
+        if: steps.config.outputs.configured == 'true'
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          curl --silent --show-error --fail \
+               --retry 5 --retry-all-errors --retry-delay 15 \
+               --max-time 90 \
+               "$API_BASE_URL/api/health"
+          echo
+
+      - name: Run the reminders
+        if: steps.config.outputs.configured == 'true'
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          REMINDER_SECRET: ${{ secrets.REMINDER_SECRET }}
+        run: |
+          # The response lists how many reminders of each kind went out.
+          status=$(curl --silent --show-error \
+                        --output response.json --write-out '%{http_code}' \
+                        --max-time 120 \
+                        --request POST \
+                        --header "x-reminder-secret: $REMINDER_SECRET" \
+                        "$API_BASE_URL/api/reminders/run")
+
+          echo "HTTP $status"
+          cat response.json
+          echo
+
+          case "$status" in
+            200) exit 0 ;;
+            401) echo "::error::REMINDER_SECRET does not match the API's." ; exit 1 ;;
+            503) echo "::error::REMINDER_SECRET is unset on the API." ; exit 1 ;;
+            *)   echo "::error::Unexpected response from the reminders endpoint." ; exit 1 ;;
+          esac
